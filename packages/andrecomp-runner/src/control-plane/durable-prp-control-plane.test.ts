@@ -2777,6 +2777,7 @@ it("preserves an explicit OpenCode permission mode at the runner spawn boundary"
       ANDRECOMP_OPENCODE_RUNTIME_DIR: "/runner/opencode",
       ANDRECOMP_NATIVE_MCP_STDIO: "[]",
       ANDRECOMP_NATIVE_MCP_PROXY: "/runner/andrecomp-runnerd",
+      ANDRECOMP_ACPX_AUTH_JSON_FILE: "/host/auth.json",
       DATABASE_URL: "must-not-reach-runnerd",
       ANDRECOMP_API_KEY: "must-not-reach-runnerd",
       NODE_OPTIONS: "--require=/untrusted/bootstrap.cjs",
@@ -2814,6 +2815,7 @@ it("preserves an explicit OpenCode permission mode at the runner spawn boundary"
     ANDRECOMP_OPENCODE_RUNTIME_DIR: "/runner/opencode",
     ANDRECOMP_NATIVE_MCP_STDIO: "[]",
     ANDRECOMP_NATIVE_MCP_PROXY: "/runner/andrecomp-runnerd",
+    ANDRECOMP_ACPX_AUTH_JSON_FILE: "/host/auth.json",
   });
   expect(launches[0]!.environment.DATABASE_URL).toBeUndefined();
   expect(launches[0]!.environment.ANDRECOMP_API_KEY).toBeUndefined();

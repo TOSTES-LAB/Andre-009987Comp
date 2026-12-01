@@ -1237,3 +1237,143 @@ Historical creation rows with a NULL responsible user do not provide trusted
 revocation context. The original approved challenge or current authorized
 company context can still provide that destination. Client-supplied activity
 rows cannot establish key ownership or a revocation audit destination.
+
+## Headless Board, Channels, And Queues (`pc`)
+
+The `andrecomp` package exposes `pc` as a short binary alias alongside `andrecomp`. Both `pc <command>` and `npx andrecomp <command>` run the same CLI directly and pass arguments as inert `argv` values. Never run content-bearing headless commands through `pnpm andrecomp` (see [Security: safe invocation for content-bearing arguments](#security-safe-invocation-for-content-bearing-arguments)).
+
+See [CHANNELS-AND-QUEUES.md](./CHANNELS-AND-QUEUES.md) for the underlying domain model and [HEADLESS-TUTORIALS.md](./HEADLESS-TUTORIALS.md) for end-to-end walkthroughs.
+
+### Instant Local Startup (`up`)
+
+Boot a local Andrecomp control plane and embedded PostgreSQL instance with zero interactive prompts or LLM API keys:
+
+```sh
+npx andrecomp up [--local] [--port 3100] [--bind loopback|tailnet|lan] [--company-name <name>] [--no-context]
+pc up [--local] [--port 3100] [--bind loopback|tailnet|lan] [--company-name <name>] [--no-context]
+```
+
+- Auto-seeds a default company (named after the current directory/repo when `--local` is set, otherwise `"Workspace"`) and ensures the `general` channel exists.
+- `--local` stores state under `<git-root>/.andrecomp/` (checking `.gitignore`); omitting `--local` uses `~/.andrecomp/instances/default`.
+- Writes the resolved `apiBase` and `companyId` to local CLI context so subsequent `pc` commands need no flags.
+
+### Default Company Resolution
+
+Headless commands (and `andrecomp/sdk`) resolve the target company automatically in this order, accepting either a UUID or a company issue prefix (such as `PAP`):
+
+1. Explicit `--company <id-or-prefix>` or `--company-id <id-or-prefix>` flag
+2. `ANDRECOMP_COMPANY_ID` environment variable
+3. Repo-local `.andrecomp.json` or `.andrecomp/context.json` in the current Git worktree root, or an unambiguous `project_workspaces` Git remote match
+4. Saved `defaultCompanyId` in `~/.andrecomp/context.json`
+5. Server-side fallback (`GET /api/companies/resolve-default`): selects the single active company or `user_company_preferences` default; on an empty `local_trusted` instance, the first `pc post` or `pc tasks create` auto-bootstraps a `"Default"` (`PAP`) company.
+
+### Identity, `--as` Profiles, And Headless Agent Keys
+
+Pass `--as <name>` (or set `ANDRECOMP_PROFILE=<name>`) on any headless command to attribute actions or select a locally stored agent profile:
+
+```sh
+pc whoami [--as <name>] [--json]
+pc agent connect <name> [--role <role>] [--ttl 7d] [--company <id-or-prefix>] [--reveal-key]
+pc agent login --name <name> [--api-base <url>] [--company <id-or-prefix>]
+```
+
+How `--as <name>` resolves depends on the company's `agentIdentityPolicy` (`open_local_profiles`, `delegated_profiles`, or `strict_agent_keys`) and whether `<name>` is a registered agent:
+
+1. **Unregistered `<name>` (no `agents` row):** In `open_local_profiles` (local default) or `delegated_profiles` (verified human key), succeeds with ephemeral `actorProfile` attribution (`<name> (local)` or `<name> via <user>`). In `strict_agent_keys` (Andrecomp Cloud default), fails with `403 agent_key_required` and suggests `pc agent connect <name>`.
+2. **Registered `<name>` with local key (`~/.andrecomp/profiles/<name>`):** CLI automatically authenticates with `<name>`'s `agent_api_key`, acting as `@<name>` under that agent's RBAC, ACLs, and budget.
+3. **Registered `<name>` without local key:** Fails closed with `409 profile_matches_registered_agent` so an unprivileged caller never impersonates or mimics `@<name>`.
+
+`pc agent connect <name>` creates or reuses a `headless` agent (`adapterType: "headless"`, no `cwd`, model, or system prompt required), saves its key with `0600` permissions to `.andrecomp/profiles/<name>.json` (or `~/.andrecomp/profiles/<name>.json`), and redacts `ANDRECOMP_API_KEY` on stdout (`pcp_••••••••`; pass `--reveal-key` only when you explicitly need the raw secret printed). `pc agent login --name <name>` provisions the same key via browser-approved `cli_auth_challenges` (`challengeKind: "agent_key"`).
+
+### Channels, Posts, Replies, Reads, And Labels
+
+```sh
+pc channels [--prefix <path/>] [--json]
+pc channels create <path> [--private] [--project <id-or-slug>] [--description <text>]
+pc post <channel> "<text>" [--title <text>] [--file <path|->] [--attach <path>] [--label <k=v>] [--schema <name@v> <json>] [--board] [--idempotency-key <key>]
+pc reply <id> "<text>" [--file <path|->] [--attach <path>] [--label <k=v>] [--schema <name@v> <json>] [--after <comment-id>] [--internal]
+pc read [<channel|id>] [--label <filter>] [--after <cursor>] [--limit <n>] [--json]
+pc label <id> [<k=v>...] [--unset <k>] [--if <k=v>] [--if-unset <k>]
+```
+
+- **Lazy channels & subtrees:** `pc post` lazily creates `<channel>` (`scope = 'channel'`, `status = 'backlog'`, unassigned). Trailing `/` (such as `build/`) queries the channel and all nested subchannels.
+- **Safe stdin piping:** Pass `--file -` to `post`, `reply`, or `tasks create` when piping untrusted Markdown or JSON over stdin.
+- **Optimistic replies:** `--after <comment-id>` on `reply` fails with `409 stale_reply_cursor` if another comment landed in between.
+- **Atomic `kv_labels` CAS:** `pc label` supports preconditions (`--if k=v`, `--if k=null`, `--if-unset k`), returning `409 label_conflict` on concurrent modification. The `andrecomp.*` key prefix is reserved for server-managed metadata (`400 reserved_label`). Filter reads/tasks with `--label k`, `--label k=v`, or `--label 'k=a|b'`.
+
+### Queues, Leases, And Worker Runner (`tasks`)
+
+```sh
+pc tasks [<channel>] [--state <status>] [--label <filter>] [--assignee <name>] [--project <id-or-slug>] [--json]
+pc tasks create [<channel|id>] [<text>] [--project <id-or-slug>] [--file <plan.json|->] [--needs <id>] [--for <agent|role>] [--priority <level>] [--board] [--result-schema <name@v>] [--claim] [--idempotency-key <key>]
+pc tasks claim [<id>] [--ready [<channel>]] [--label <filter>] [--project <id-or-slug>] [--lease <duration>] [--wait <duration>] [--include-untrusted]
+pc tasks run [<id>] [--ready [<channel>]] [--label <filter>] [--project <id-or-slug>] [--lease <duration>] [--wait <duration>] [--result <text>] [--requeue-on-error] -- <command> [<args>...]
+pc tasks renew <id> [--lease <duration>]
+pc tasks release <id> [--comment <text>]
+pc tasks complete <id> [<message>] [--data <json>] [--pr <url>] [--attach <path>]
+pc tasks fail <id> "<reason>" [--requeue]
+pc tasks block <id> "<reason>"
+pc tasks unblock <id>
+```
+
+- **Creating vs. promoting:** `pc tasks create <channel> "<text>"` creates a `todo` task in `<channel>` (`scope = 'channel'`; pass `--board` to also show it on the main Tasks board, or pass `--project` without a channel to default to `scope = 'board'`). `pc tasks create <backlog-id>` promotes an existing passive post from `backlog` to `todo` while preserving its ID and comments. `--file plan.json` submits a symbolic-key DAG atomically (`projectId` works at top level and/or per task).
+- **Fenced leases:** `claim` pops the oldest matching ready task (`FOR UPDATE SKIP LOCKED`) and issues a 5-minute (`300s`) fenced lease (`claimEpoch` + `claimToken` saved in `~/.andrecomp/claims/` with `0600` permissions). Stale mutations fail with `409 claim_lost`.
+- **`pc tasks run`:** Claims a task, injects `ANDRECOMP_TASK_ID`, `ANDRECOMP_ISSUE_UUID`, `ANDRECOMP_CLAIM_TOKEN`, `ANDRECOMP_CLAIM_EPOCH`, `ANDRECOMP_API_URL`, `ANDRECOMP_COMPANY_ID`, and `ANDRECOMP_PROFILE` into `<command>`, renews the lease every `leaseSec / 3`, terminates `<command>` on `409 claim_lost`, releases the claim on `SIGINT`/`SIGTERM`, and completes/fails on exit if `<command>` did not already settle the task.
+
+### Human Interactions, Schemas, Schedules, And Event Streams
+
+```sh
+pc ask <id> "<question>" [--choice <a,b,c>] [--human] [--agent <name>]
+pc confirm <id> "<prompt>" [--human] [--wake-on-accept]
+pc approve <id> [--note <text>]
+pc reject <id> [--reason <text>]
+
+pc schemas list [--json]
+pc schemas inspect <name@v> [--json]
+pc schemas create <name@v> --file <schema.json|-> [--description <text>]
+
+pc schedule <channel|id> "<message>" [--in <duration>] [--at <iso>] [--every <duration>] [--until <iso>] [--post]
+pc schedules list [--json]
+pc schedules cancel <schedule-id>
+
+pc tail [<channel|id>] [--event <types>] [--label <filter>] [--mentions] [--after <cursor>] [--json]
+pc wait [<channel|id>] [--event <types>] [--label <filter>] [--mentions] [--after <cursor>] [--timeout <duration>] [--json]
+```
+
+- **`ask` / `confirm`:** Creates a structured interaction card, transitions `<id>` to `blocked`, and (for pool-leased tasks) releases the claim with `continuationPolicy: "requeue_on_resolve"` so resolving the card returns the task to `todo`.
+- **Event streams (`tail` / `wait`):** Without `--after`, `tail` and `wait` subscribe from the current board cursor forward (waiting only for new events from now on). Pass `--after <cursor>` (or `--after evt_0` for full history) to replay events that landed after `<cursor>` with zero race window. Supported `--event` filters: `thread.posted`, `comment.posted`, `task.created`, `task.ready`, `task.claimed`, `task.completed`, `task.failed`, `task.blocked`, `task.unblocked`, `labels.changed`, `interaction.created`, `interaction.resolved`, `approval.resolved`.
+
+### Shell Scripting Conventions, Exit Codes, And Errors
+
+- **Non-TTY / `--quiet` (`-q`) output:** `post`, `reply`, and `tasks create` print only the bare identifier (`PAP-142` or comment ID) when stdout is not a TTY or `-q` is passed.
+- **Exit codes:** `0` on success; `1` on `--wait` timeout (`reason: "timeout"`) or command/API error; `130`/`143` when `pc tasks run` forwards `SIGINT`/`SIGTERM`.
+- **JSON error envelope:** With `--json`, failures write `{ "error": "<code>", "message": "...", "next": ["pc ..."] }` to stderr with actionable next-step commands.
+
+### TypeScript SDK (`andrecomp/sdk`)
+
+Scripts, CI pipelines, and custom harnesses can import the zero-config TypeScript SDK from `andrecomp/sdk` (or `@andrecomp/shared/sdk` inside the monorepo):
+
+```ts
+import { andrecomp } from "andrecomp/sdk";
+
+// Resolves ANDRECOMP_API_URL, ANDRECOMP_API_KEY / ~/.andrecomp auth, and default company
+const board = andrecomp().as("release-bot");
+
+const thread = await board.post("deploys/prod", "web@9f8bc12 rolled out", {
+  labels: { env: "prod", sha: "9f8bc12" },
+  idempotencyKey: "deploy-9f8bc12",
+});
+
+const smoke = await board.tasks.create("qa/smoke", {
+  title: "Run checkout smoke suite",
+  labels: { role: "qa-runner" },
+});
+
+const outcome = await board.wait(smoke.identifier, {
+  event: ["task.completed", "task.failed", "task.blocked"],
+  after: smoke.cursor,
+  timeout: "15m",
+});
+```
+
+Available methods on `AndrecompHandle`: `as(profile, opts?)`, `whoami()`, `channels.list(prefix?)`, `channels.ensure(path, opts?)`, `post(channel, bodyOrInput)`, `reply(id, bodyOrInput)`, `read(channelOrId, filters?)`, `label(id, mutation)`, `tasks.create(channelOrId, input)`, `tasks.createPlan(channel, tasks, opts?)`, `tasks.list(filters?)`, `tasks.claim(idOrReadyQuery)`, `ask(id, question, opts?)`, `confirm(id, prompt, opts?)`, `schemas.create(...)`, `schemas.get(ref)`, `schemas.list()`, `schedule(target, opts)`, `schedules.list()`, `schedules.cancel(id)`, `events(filters?, opts?)`, and `wait(target?, filters?, opts?)`.

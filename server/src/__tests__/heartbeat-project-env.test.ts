@@ -255,6 +255,7 @@ describe("resolveExecutionRunAdapterConfig", () => {
           ANDRECOMP_API_KEY: { type: "secret_ref", secretId: "secret-api-key", version: "latest" },
           ANDRECOMP_CLOUD_PROVIDER_TOKEN_AGENT: "agent-cloud",
           ANDRECOMP_RUNNER_PREPARED_HARNESS_HOME: "/agent/claude",
+          ANDRECOMP_ACPX_AUTH_JSON_FILE: "/agent/auth.json",
           AGENT_ONLY: "agent-only",
         },
       },

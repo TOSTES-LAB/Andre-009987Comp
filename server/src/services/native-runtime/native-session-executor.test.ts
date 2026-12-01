@@ -21391,6 +21391,7 @@ describe("runnerd provider runtime wiring", () => {
         ANDRECOMP_WORKSPACE_CWD: "/untrusted/configured-workspace",
         ANDRECOMP_RUNNER_EXTERNAL_SANDBOX: "1",
         ANDRECOMP_RUNNER_PREPARED_HARNESS_HOME: "/untrusted/claude",
+        ANDRECOMP_ACPX_AUTH_JSON_FILE: "/untrusted/auth.json",
       },
     });
 
@@ -21411,6 +21412,7 @@ describe("runnerd provider runtime wiring", () => {
       localTransportOptions.environment.ANDRECOMP_RUNNER_EXTERNAL_SANDBOX,
     ).toBeUndefined();
     expect(localTransportOptions.environment.ANDRECOMP_RUNNER_PREPARED_HARNESS_HOME).toBeUndefined();
+    expect(localTransportOptions.environment.ANDRECOMP_ACPX_AUTH_JSON_FILE).toBeUndefined();
   });
 
   it("atomically migrates legacy unscoped state only for its exact durable run identity", async () => {

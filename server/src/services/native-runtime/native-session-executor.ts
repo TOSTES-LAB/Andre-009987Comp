@@ -18877,6 +18877,7 @@ async function createRunnerdBackendWithinSessionClaim(
   delete effectiveRunnerEnvironmentBase.ANDRECOMP_RUNNER_EXTERNAL_SANDBOX;
   delete effectiveRunnerEnvironmentBase.ANDRECOMP_RUNNER_HOME_MODE;
   delete effectiveRunnerEnvironmentBase.ANDRECOMP_RUNNER_PREPARED_HARNESS_HOME;
+  delete effectiveRunnerEnvironmentBase.ANDRECOMP_ACPX_AUTH_JSON_FILE;
   if (preconfiguredHome) {
     if (remoteCommandRunner) {
       const home = await readRemoteUserHome(remoteCommandRunner);
