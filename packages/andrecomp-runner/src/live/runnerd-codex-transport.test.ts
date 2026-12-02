@@ -2964,6 +2964,7 @@ it("preserves OpenCode runtime bindings when a durable runner is respawned", () 
       },
       opencodeCommand: "/provider-pack/opencode",
       opencodeRuntimeDirectory: "/isolated/session/opencode",
+      harnessStateDirectory: "/durable/harness-state",
     },
     identity: {
       runnerInstanceId: "runner-1",
@@ -2980,6 +2981,7 @@ it("preserves OpenCode runtime bindings when a durable runner is respawned", () 
   expect(environment).toMatchObject({
     ANDRECOMP_OPENCODE_PERMISSION_MODE: "deny",
     ANDRECOMP_OPENCODE_RUNTIME_DIR: "/isolated/session/opencode",
+    ANDRECOMP_RUNNER_HARNESS_STATE_DIR: "/durable/harness-state",
     ANDRECOMP_RUNNER_INSTANCE_ID: "runner-1",
     ANDRECOMP_RUN_ID: "run-1",
     ANDRECOMP_NORMALIZED_SESSION_ID: "session-1",
@@ -3019,6 +3021,7 @@ it("preserves OpenCode runtime bindings when a durable runner is respawned", () 
   expect(defaultPermissionEnvironment.ANDRECOMP_OPENCODE_PERMISSION_MODE).toBe(
     "allow",
   );
+  expect(defaultPermissionEnvironment).not.toHaveProperty("ANDRECOMP_RUNNER_HARNESS_STATE_DIR");
 });
 
 it("passes the configured Codex API key only through the provider process environment", () => {
@@ -3254,7 +3257,7 @@ it.each([
 );
 
 it.each([
-  ["codex", undefined, null], ["grok", undefined, null], ["claude", undefined, "require the Codex or Grok ACPX profile"],
+  ["codex", undefined, null], ["grok", undefined, null], ["antigravity", undefined, null], ["antigravity", "GEMINI_API_KEY", "ambiguous"], ["claude", undefined, "require a supported ACPX profile"],
   ["codex", "ANDRECOMP_ACPX_CODEX_AUTH_JSON_SECRET", "ambiguous"], ["codex", "OPENAI_API_KEY", "ambiguous"],
   ["codex", "CODEX_API_KEY", "ambiguous"], ["grok", "ANDRECOMP_ACPX_GROK_AUTH_JSON_SECRET", "ambiguous"], ["grok", "XAI_API_KEY", "ambiguous"],
 ] as const)("checks a %s host credential file beside %s before filtering", (agent, conflicting, error) => {

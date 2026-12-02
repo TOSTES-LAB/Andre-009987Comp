@@ -2,7 +2,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import type { Db } from "@andrecomp/db";
 import { agents, companyOnboardingSeeds, goals, toolConnections } from "@andrecomp/db";
 import { resolveCloudTrialModel, type ApplyOnboardingSeed } from "@andrecomp/shared";
-import { instanceSettingsService } from "./instance-settings.js";
+import { getDefaultCloudTrialInferenceController } from "./cloud-trial-inference.js";
 import { writeAndrecompSkillSyncPreference } from "@andrecomp/adapter-utils/server-utils";
 import { findActiveServerAdapter } from "../adapters/registry.js";
 import { agentService } from "./agents.js";
@@ -152,15 +152,16 @@ export function onboardingSeedService(db: Db) {
       if (agentId) {
         await agentSvc.update(agentId, { name: agentName, title: agentRole });
       } else {
-        const experimental = await instanceSettingsService(dbx).getExperimental();
+        const effectiveOnboarding = await getDefaultCloudTrialInferenceController().resolveOnboardingConfig(dbx);
         const actorUserId = audit?.actorType === "user" ? audit.actorId : null;
         trackCloudTrialExposure({
           surface: "onboarding_seed",
           userId: actorUserId,
           companyId,
-          enabledOverride: experimental.enableCloudTrialInference === true,
+          enabledOverride: effectiveOnboarding.trialInferenceEnabled,
+          onboardingVariantOverride: effectiveOnboarding.onboardingVariant,
         });
-        const existingAiConnections = experimental.enableCloudTrialInference
+        const existingAiConnections = effectiveOnboarding.trialInferenceEnabled
           ? await dbx
               .select({ id: toolConnections.id })
               .from(toolConnections)
@@ -168,7 +169,7 @@ export function onboardingSeedService(db: Db) {
               .limit(1)
           : [];
         const useCloudTrial =
-          experimental.enableCloudTrialInference && existingAiConnections.length === 0;
+          effectiveOnboarding.trialInferenceEnabled && existingAiConnections.length === 0;
         const adapterType = useCloudTrial ? "andrecomp_runner" : seededAgentAdapterType();
         const trialModel = resolveCloudTrialModel(process.env.ANDRECOMP_CLOUD_TRIAL_MODEL);
         const adapterConfig = useCloudTrial
