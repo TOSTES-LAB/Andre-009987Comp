@@ -59,7 +59,11 @@ export type PluginEnvironmentTaskConfiguredEnvironment = z.infer<typeof environm
 export const ENVIRONMENT_TASK_PROVIDER_CREDENTIAL_KEY_SETS = {
   grok: [["XAI_API_KEY"]],
   copilot: [["COPILOT_GITHUB_TOKEN"]],
-  opencode: [["OPENROUTER_API_KEY"], ["ANDRECOMP_AI_PROVIDER_URL", "ANDRECOMP_AI_PROVIDER_KEY"]],
+  opencode: [
+    ["OPENROUTER_API_KEY"],
+    ["ANDRECOMP_AI_PROVIDER_URL", "ANDRECOMP_AI_PROVIDER_KEY"],
+    ["ANDRECOMP_OPENROUTER_PROXY_URL", "ANDRECOMP_OPENROUTER_PROXY_TOKEN"],
+  ],
   antigravity: [["GEMINI_API_KEY"], ["ANDRECOMP_ACPX_ANTIGRAVITY_AUTH_JSON_SECRET"]],
 } as const satisfies Record<string, readonly (readonly string[])[]>;
 export type PluginEnvironmentTaskCredentialProvider = keyof typeof ENVIRONMENT_TASK_PROVIDER_CREDENTIAL_KEY_SETS;
