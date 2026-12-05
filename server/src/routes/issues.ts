@@ -618,6 +618,7 @@ function noopTaskWatchdogService(): TaskWatchdogService {
     disableForIssue: async () => null,
     reconcileTaskWatchdogs: async () => ({
       checked: 0,
+      failed: 0,
       triggered: 0,
       live: 0,
       pendingFirstRun: 0,
@@ -629,6 +630,7 @@ function noopTaskWatchdogService(): TaskWatchdogService {
     }),
     reconcileForIssueAndAncestors: async () => ({
       checked: 0,
+      failed: 0,
       triggered: 0,
       pendingFirstRun: 0,
       incomplete: 0,
@@ -10624,7 +10626,7 @@ export function issueRoutes(
           if (outcome !== "restored" || sourceIssueStatus !== lockedIssue.status) {
             throw conflict("Record workspace repair without changing the current task status or requesting a retry.");
           }
-          await validateExecutionReconciliation({ db: tx as unknown as Db,
+          await validateExecutionReconciliation({ db: tx as unknown as Db, telemetryDb: db,
             companyId: lockedIssue.companyId, issueId: lockedIssue.id, agentId: lockedIssue.assigneeAgentId,
             sourceRunId: workspaceRepairAction.evidence.runId, decision: executionReconciliation,
             workspaceRepairOnly: true,
@@ -10860,7 +10862,7 @@ export function issueRoutes(
           if (outcome !== "restored" || sourceIssueStatus !== lockedIssue.status || !actionId
             || activeRecoveryAction.id !== actionId || workspaceBaseRef || workspaceRetry)
             throw conflict("Containment only records the original execution. Keep the task unchanged, then use Retry separately.");
-          await validateExecutionReconciliation({ db: tx as unknown as Db, companyId: lockedIssue.companyId,
+          await validateExecutionReconciliation({ db: tx as unknown as Db, telemetryDb: db, companyId: lockedIssue.companyId,
             issueId: lockedIssue.id, agentId: lockedIssue.assigneeAgentId,
             sourceRunId: activeRecoveryAction.evidence.runId, decision: executionReconciliation,
             controllerContainment: { actionId, actorId: actor.actorId } });
@@ -10871,6 +10873,7 @@ export function issueRoutes(
           assertBoard(req);
           await validateExecutionReconciliation({
             db: tx as unknown as Db,
+            telemetryDb: db,
             companyId: lockedIssue.companyId,
             issueId: lockedIssue.id,
             agentId: lockedIssue.assigneeAgentId,
