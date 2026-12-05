@@ -220,9 +220,15 @@ Select a different release source explicitly:
 
 ```sh
 andrecomp update --latest
+andrecomp update --beta
+andrecomp update --nightly
 andrecomp update --canary
 andrecomp update --version 2026.720.0
 ```
+
+`--latest`, `--beta`, `--nightly`, and `--canary` follow the corresponding npm
+dist-tag. A later `andrecomp update` with no channel flag stays on the channel
+recorded in the install manifest. `--version` pins that exact version instead.
 
 Managed updates create a database backup before switching payloads, verify the
 new CLI, atomically flip `current`, and restart an installed service. A failed

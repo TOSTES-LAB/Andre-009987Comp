@@ -286,7 +286,7 @@ andrecomp install --canary
 andrecomp install --version <version>
 andrecomp install --ref <branch|tag|sha> [--repo owner/repo]
 andrecomp update
-andrecomp update --latest|--canary|--version <version>
+andrecomp update --latest|--beta|--nightly|--canary|--version <version>
 andrecomp update --rollback
 andrecomp upgrade
 andrecomp uninstall
