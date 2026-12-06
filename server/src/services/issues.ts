@@ -127,6 +127,7 @@ import {
   companyMemberships,
   documentRevisions,
   documents,
+  fastResponseRequests,
   goals,
   heartbeatRuns,
   routineRuns,
@@ -195,8 +196,8 @@ import { isForeignKeyViolation } from "../db-errors.js";
 import { logger } from "../middleware/logger.js";
 import { parseObject } from "../adapters/utils.js";
 import {
+  activeWakeupRequestStatusCondition,
   hydrateSuccessfulRunHandoffLiveness,
-  SUCCESSFUL_RUN_HANDOFF_LIVE_WAKE_STATUSES,
 } from "./successful-run-handoff-state.js";
 import {
   defaultIssueExecutionWorkspaceSettingsForProject,
@@ -3475,10 +3476,11 @@ async function watchdogMapForIssues(
 
 const ACTIVE_RUN_STATUSES = ["queued", "running"];
 const BLOCKER_ATTENTION_ACTIVE_RUN_STATUSES = ["queued", "running"];
-const BLOCKER_ATTENTION_ACTIVE_WAKE_STATUSES = [
-  "queued",
-  "deferred_issue_execution",
-];
+// Literal SQL subset of the `agent_wakeup_requests` active-wake partial index
+// predicate so PostgreSQL can prove index eligibility under generic prepared plans.
+function blockerAttentionActiveWakeStatusCondition() {
+  return sql`${agentWakeupRequests.status} IN ('queued', 'deferred_issue_execution')`;
+}
 const BLOCKER_ATTENTION_PENDING_INTERACTION_STATUSES = ["pending"];
 const BLOCKER_ATTENTION_PENDING_APPROVAL_STATUSES = [
   "pending",
@@ -4272,10 +4274,7 @@ async function readIssueBlockerAttentionBatch(
             .where(
               and(
                 eq(agentWakeupRequests.companyId, companyId),
-                inArray(
-                  agentWakeupRequests.status,
-                  BLOCKER_ATTENTION_ACTIVE_WAKE_STATUSES,
-                ),
+                blockerAttentionActiveWakeStatusCondition(),
                 or(
                   sql`${agentWakeupRequests.runId} is null`,
                   inArray(heartbeatRuns.status, BLOCKER_ATTENTION_ACTIVE_RUN_STATUSES),
@@ -4489,10 +4488,7 @@ async function readIssueBlockerAttentionBatch(
             .where(
               and(
                 eq(agentWakeupRequests.companyId, companyId),
-                inArray(
-                  agentWakeupRequests.status,
-                  BLOCKER_ATTENTION_ACTIVE_WAKE_STATUSES,
-                ),
+                blockerAttentionActiveWakeStatusCondition(),
                 sql`(${agentWakeupRequests.payload} ->> 'recoveryActionId') IS NOT NULL`,
                 inArray(
                   sql<string>`${agentWakeupRequests.payload} ->> 'recoveryActionId'`,
@@ -5084,11 +5080,7 @@ async function listIssueReviewAttentionMap(
       .where(
         and(
           eq(agentWakeupRequests.companyId, companyId),
-          inArray(agentWakeupRequests.status, [
-            "queued",
-            "deferred_issue_execution",
-            "claimed",
-          ]),
+          activeWakeupRequestStatusCondition(),
           or(
             inArray(sql<string>`${agentWakeupRequests.payload} ->> 'issueId'`, activeReviewIds),
             and(
@@ -5781,8 +5773,6 @@ async function blockedByMapForIssues(
 
 const BLOCKED_INBOX_TERMINAL_STATUSES = ["done", "cancelled"] as const;
 const BLOCKED_INBOX_ACTIVE_RUN_STATUSES = ["queued", "running"] as const;
-const BLOCKED_INBOX_ACTIVE_WAKE_STATUSES =
-  SUCCESSFUL_RUN_HANDOFF_LIVE_WAKE_STATUSES;
 const BLOCKED_INBOX_PENDING_INTERACTION_STATUSES = ["pending"] as const;
 const BLOCKED_INBOX_PENDING_APPROVAL_STATUSES = [
   "pending",
@@ -6317,9 +6307,7 @@ async function listIssueBlockedInboxAttentionMap(
           .where(
             and(
               eq(agentWakeupRequests.companyId, companyId),
-              inArray(agentWakeupRequests.status, [
-                ...BLOCKED_INBOX_ACTIVE_WAKE_STATUSES,
-              ]),
+              activeWakeupRequestStatusCondition(),
               or(
                 inArray(sql<string>`${agentWakeupRequests.payload} ->> 'issueId'`, graphIssueIds),
                 and(
@@ -7642,6 +7630,56 @@ export function issueService(db: Db) {
         "failed to persist derived issue-comment attribution",
       );
     }
+  }
+
+  async function enrichCommentsWithFastResponseSource<
+    T extends {
+      companyId: string;
+      fastResponseRequestId?: string | null;
+    },
+  >(
+    comments: readonly T[],
+  ): Promise<(T & { fastResponseSourceCommentId?: string | null })[]> {
+    const requestIds = [
+      ...new Set(
+        comments
+          .map((comment) => comment.fastResponseRequestId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      ),
+    ];
+    if (requestIds.length === 0) {
+      return comments as (T & { fastResponseSourceCommentId?: string | null })[];
+    }
+    const companyIds = [...new Set(comments.map((comment) => comment.companyId))];
+    const rows = await db
+      .select({
+        id: fastResponseRequests.id,
+        companyId: fastResponseRequests.companyId,
+        sourceCommentId: fastResponseRequests.sourceCommentId,
+      })
+      .from(fastResponseRequests)
+      .where(
+        and(
+          inArray(fastResponseRequests.companyId, companyIds),
+          inArray(fastResponseRequests.id, requestIds),
+        ),
+      );
+    const sourceByRequestKey = new Map(
+      rows.map(
+        (row) => [`${row.companyId}:${row.id}`, row.sourceCommentId ?? null] as const,
+      ),
+    );
+    return comments.map((comment) =>
+      comment.fastResponseRequestId
+        ? {
+            ...comment,
+            fastResponseSourceCommentId:
+              sourceByRequestKey.get(
+                `${comment.companyId}:${comment.fastResponseRequestId}`,
+              ) ?? null,
+          }
+        : comment,
+    );
   }
 
   async function enrichCommentsWithDerivedAgentAttribution<
@@ -12968,6 +13006,7 @@ export function issueService(db: Db) {
         const enteredBlocked = updated.status === "blocked" && receiptExisting.status !== "blocked";
         emitTaskStatusTransitionAfterCommit({
           companyId: updated.companyId,
+          taskId: updated.id,
           previousStatus: receiptExisting.status,
           nextStatus: updated.status,
           parentId: updated.parentId,
@@ -13968,8 +14007,10 @@ export function issueService(db: Db) {
       const comments = limit ? await query.limit(limit) : await query;
       const { censorUsernameInLogs } = await instanceSettings.getGeneral();
       const projectedComments = await projectHistoricalRunComments(comments);
-      const enrichedComments =
+      const attributedComments =
         await enrichCommentsWithDerivedAgentAttribution(projectedComments);
+      const enrichedComments =
+        await enrichCommentsWithFastResponseSource(attributedComments);
       return enrichedComments.map((comment) =>
         redactIssueComment(comment, censorUsernameInLogs),
       );
@@ -14012,11 +14053,14 @@ export function issueService(db: Db) {
         .then((rows) => rows[0] ?? null);
       if (!comment) return null;
       const [projectedComment] = await projectHistoricalRunComments([comment]);
-      const [enrichedComment] = await enrichCommentsWithDerivedAgentAttribution(
+      const [attributedComment] = await enrichCommentsWithDerivedAgentAttribution(
         [projectedComment ?? comment],
       );
+      const [enrichedComment] = await enrichCommentsWithFastResponseSource([
+        attributedComment ?? projectedComment ?? comment,
+      ]);
       return redactIssueComment(
-        enrichedComment ?? projectedComment ?? comment,
+        enrichedComment ?? attributedComment ?? projectedComment ?? comment,
         censorUsernameInLogs,
       );
     },
@@ -15082,7 +15126,7 @@ export function issueService(db: Db) {
           : [];
         if (artifactWorkProduct) {
           emitArtifactCreatedAfterCommit({ companyId: issue.companyId, type: "artifact", provider: "andrecomp", creationFlow: "run_deliverable",
-            task: issue, runOwnerUserId: input.createdByUserId });
+            taskId: issue.id, task: issue, runOwnerUserId: input.createdByUserId });
         }
 
         if (
