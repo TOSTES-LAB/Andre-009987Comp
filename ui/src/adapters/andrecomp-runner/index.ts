@@ -3,7 +3,7 @@ import type { UIAdapterModule } from "../types";
 import { parseCodexStdoutLine, buildAndrecompRunnerConfig } from "@andrecomp/adapter-codex-local/ui";
 import { CodexLocalConfigFields } from "../codex-local/config-fields";
 import { isRunLogOnlyProviderEvent } from "@/components/transcript/run-log-only-events";
-import { createBridgeCallPairing, type BridgeCallPairing } from "@/components/transcript/bridge-call-pairing";
+import { createBridgeCallPairing, type BridgeCallPairing } from "@andrecomp/shared/bridge-call-pairing";
 import { summarizeToolInput } from "@/components/task-chat/transcript-adapter";
 
 type JsonRecord = Record<string, unknown>;
