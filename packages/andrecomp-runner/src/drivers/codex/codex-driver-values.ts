@@ -43,6 +43,15 @@ export const RUNNERD_CANONICAL_ITEM = Symbol.for(
 );
 
 export const RUNNERD_RUNTIME_ACTIVITY = Symbol("andrecomp.runnerd.runtime-activity");
+
+/**
+ * Marks a `andrecomp/runResult` notification reconstructed from runnerd's
+ * terminal fallback synthesis (`runnerFallback: true`). Process-local so a
+ * provider payload cannot forge it.
+ */
+export const RUNNERD_SYNTHESIZED_FALLBACK = Symbol(
+  "andrecomp.runnerd.synthesized-fallback",
+);
 export const RUNNERD_RUN_TERMINAL = Symbol("andrecomp.runnerd.run-terminal");
 
 export function text(value: unknown, fallback = ""): string {

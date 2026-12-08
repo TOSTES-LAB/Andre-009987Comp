@@ -11,6 +11,7 @@ import { createRunnerdNativeSessionBackend } from "../../../packages/andrecomp-r
 import { resolveQualifiedAcpxProfile } from "../../../packages/andrecomp-runner/src/drivers/acpx/qualified-profiles.js";
 import { FakeCodexTransport, WORKSPACE } from "../../../packages/andrecomp-runner/src/drivers/codex/codex-app-server-driver.test-support.js";
 import { startOpenCodeMcpBridge } from "../../../packages/andrecomp-runner/src/drivers/opencode/mcp-bridge.js";
+import { advertisedRunnerToolInputSchema } from "../../../packages/andrecomp-runner/src/contracts/completion-result.js";
 
 // Production catalog selection, scripted provider transport: this measures what
 // Andrecomp delivers, not the vendor's private prompt, tokenizer or billing.
@@ -119,7 +120,11 @@ describe("production native procedure instruction measurement", () => {
       expect(response.ok).toBe(true);
       const result = await response.json() as { result: { tools: Record<string, unknown>[] } };
       expect(result.result.tools.filter(tool => !["andrecomp_finish", "andrecomp_block"].includes(String(tool.name)))).toEqual(
-        tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        tools.map(({ name, description, inputSchema }) => ({
+          name,
+          description,
+          inputSchema: advertisedRunnerToolInputSchema(String(name), inputSchema as Record<string, unknown>),
+        })),
       );
       mcpReceipt = { boundary: "authenticated loopback MCP tools/list; no OpenCode/provider process", serverAnnotationsForwarded: false, tools: measure(result.result.tools), count: result.result.tools.length };
     } finally { await bridge.close(); }
