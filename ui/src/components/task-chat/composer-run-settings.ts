@@ -1,6 +1,6 @@
 import { codexLocalReasoningEffortsForModel, isCodexLocalFastModeSupported, isCodexLocalKnownModel } from "@andrecomp/adapter-codex-local";
 import { claudeLocalReasoningEffortsForModel } from "@andrecomp/adapter-claude-local";
-import { resolveAndrecompRunnerModel } from "@andrecomp/adapter-utils";
+import { ANDRECOMP_RUNNER_DEFAULT_ACPX_GROK_MODEL, resolveAndrecompRunnerModel } from "@andrecomp/adapter-utils";
 import { DEFAULT_GROK_LOCAL_MODEL, grokLocalReasoningEffortsForModel } from "@andrecomp/adapter-grok-local";
 import { DEFAULT_KIMI_LOCAL_MODEL, modelSupportsEffort, KIMI_SUPPORTED_EFFORTS } from "@andrecomp/adapter-kimi-local";
 import { aiConnectionBindingSchema, aiRuntimeConnectionBindingSchema, agentHarnessType, type Agent, type IssueAssigneeAdapterOverrides } from "@andrecomp/shared";
@@ -45,9 +45,9 @@ export function composerDefaultModel(agent: Agent | undefined): string {
   if (agent.adapterType === "andrecomp_runner") {
     const provider = composerCatalogProvider(agent);
     if (provider === "codex" || provider === "opencode") return resolveAndrecompRunnerModel(provider, config.model);
-    if (provider === "acpx" && config.acpxAgent === "grok") return "grok-4.7";
-    if (provider === "acpx" && config.acpxAgent === "kimi") return "";
-    if (provider === "acpx" && config.acpxAgent !== "grok") return resolveAndrecompRunnerModel(provider, config.model);
+    if (provider === "acpx" && config.acpxAgent === "grok") return ANDRECOMP_RUNNER_DEFAULT_ACPX_GROK_MODEL;
+    if (provider === "acpx" && (!config.acpxAgent || config.acpxAgent === "claude")) return resolveAndrecompRunnerModel(provider, config.model);
+    if (provider === "acpx") return "";
   }
   return "";
 }

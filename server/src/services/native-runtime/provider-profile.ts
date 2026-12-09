@@ -3,6 +3,8 @@ import { agentHarnessType, normalizeClaudeRunnerOptions } from "@andrecomp/share
 import { resolveClaudeEffort, resolveGrokEffort, resolveQualifiedAcpxProfile } from "../../vendor/andrecomp-runner/index.js";
 import {
   isAndrecompRunnerProvider,
+  ANDRECOMP_RUNNER_DEFAULT_ACPX_GROK_MODEL,
+  ANDRECOMP_RUNNER_DEFAULT_MODELS,
   ANDRECOMP_RUNNER_PERMISSION_CAPABILITIES,
   ANDRECOMP_RUNNER_ACPX_PROFILES,
   resolveAndrecompRunnerPermissionMode,
@@ -36,8 +38,8 @@ export const DEFAULT_OPENCODE_RUNNER_MODEL =
 export const CLAUDE_MANAGED_BETA_VERSION = "managed-agents-2026-04-01" as const;
 
 export const DEFAULT_ACPX_RUNNER_MODELS = {
-  grok: "grok-4.7",
-  claude: "claude-opus-5-5",
+  grok: ANDRECOMP_RUNNER_DEFAULT_ACPX_GROK_MODEL,
+  claude: ANDRECOMP_RUNNER_DEFAULT_MODELS.acpx,
   // These profiles require explicit configuration. Admission belongs to the runner.
   codex: null,
   cursor: null,

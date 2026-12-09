@@ -2091,7 +2091,17 @@ export class AndrecompRunnerToolAuthority {
     }
     const privacy = await authorizationService(this.db).decide({ actor: this.#privacyActor(row.run), action: "issue:read",
       resource: { type: "issue", companyId: this.binding.companyId, issueId: row.issue.id } });
-    if (!privacy.allowed) throw forbidden("The task is no longer available to this run");
+    if (!privacy.allowed) {
+      const code = privacy.reason === "deny_policy_restricted"
+        ? "andrecomp_runner_policy_restricted"
+        : privacy.reason === "deny_low_trust_boundary"
+          ? "andrecomp_runner_low_trust_boundary_denied"
+          : "andrecomp_runner_task_unavailable";
+      const detail = privacy.reason === "deny_policy_restricted"
+        ? privacy.explanation
+        : "The task is no longer available to this run";
+      throw forbidden(`${code}: ${detail}`);
+    }
     if (options.tool) assertNativeSkillTestTool(this.#apiScope(row), options.tool);
     return row;
   }

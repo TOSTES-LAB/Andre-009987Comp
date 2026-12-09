@@ -138,6 +138,23 @@ describe("GET /health", () => {
     expect((await request(app).get("/health")).body.cloud.availableHarnesses).toEqual([]);
   });
 
+  it("publishes deployment native connector yield overrides when configured", async () => {
+    const env: Record<string, string | undefined> = {
+      ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token",
+      ANDRECOMP_PRIMARY_HOST: "example.andrecomp.app",
+      ANDRECOMP_NATIVE_CONNECTOR_YIELD_OVERRIDES: '{"box":"native","slack":"yield"}',
+    };
+    const app = createApp(undefined, testServerInfo, undefined, env);
+    expect((await request(app).get("/health")).body.cloud.nativeConnectorYieldOverrides).toEqual({
+      box: "native",
+      slack: "yield",
+    });
+    delete env.ANDRECOMP_NATIVE_CONNECTOR_YIELD_OVERRIDES;
+    expect((await request(app).get("/health")).body.cloud.nativeConnectorYieldOverrides).toBeUndefined();
+    env.ANDRECOMP_NATIVE_CONNECTOR_YIELD_OVERRIDES = "invalid";
+    expect((await request(app).get("/health")).body.cloud.nativeConnectorYieldOverrides).toBeUndefined();
+  });
+
   it("lists operator-hidden settings and drops unknown keys", async () => {
     const app = createApp(undefined, testServerInfo, undefined, {
       ANDRECOMP_HIDDEN_SETTINGS: "instance.plugins,instance.adapters,instance.bogus",

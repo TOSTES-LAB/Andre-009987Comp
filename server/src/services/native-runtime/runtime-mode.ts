@@ -133,7 +133,7 @@ export function resolveNativeRuntimeMode(input: {
     throw ineligible("andrecomp_runner_grok_disabled", "Enable Grok Bot and Andrecomp Runner before assigning new work.");
   } else if (runnerProfile.provider !== "codex" && runnerProfile.provider !== "opencode"
     && !(runnerProfile.provider === "acpx"
-      && (["claude", "copilot", "pi", "antigravity"].includes(runnerProfile.acpxAgent ?? "")))
+      && (["claude", "copilot", "pi", "grok", "antigravity"].includes(runnerProfile.acpxAgent ?? "")))
     && !input.enabled) {
     throw ineligible(
       "andrecomp_runner_rollout_disabled",

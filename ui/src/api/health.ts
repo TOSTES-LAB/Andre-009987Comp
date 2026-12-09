@@ -1,4 +1,4 @@
-import type { ServerInfoSnapshot } from "@andrecomp/shared";
+import type { NativeConnectorYieldOverride, ServerInfoSnapshot } from "@andrecomp/shared";
 import { tenantSessionRecovery } from "@/lib/tenant-session-recovery";
 import { apiErrorFromResponse, apiFetch } from "./client";
 import { ApiUnavailableError, readApiJson } from "./response";
@@ -20,6 +20,8 @@ export type DevServerHealthStatus = {
 export type CloudInstanceHealthStatus = {
   /** Operator-supplied harness IDs. Absent means unrestricted; [] allows none. */
   availableHarnesses?: string[];
+  /** Operator-supplied per-connector overrides for Cloud aggregator yielding. */
+  nativeConnectorYieldOverrides?: Record<string, NativeConnectorYieldOverride>;
   managed: true;
   managedBy: "andrecomp-cloud";
   stackSlug: string | null;

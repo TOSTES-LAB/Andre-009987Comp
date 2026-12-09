@@ -87,6 +87,39 @@ it("keeps Claude draft defaults and explicit model selection", () => {
     .toMatchObject({ model: "claude-sonnet-5" });
 });
 
+it.each(["antigravity", "copilot", "cursor", "pi", "kimi"] as const)(
+  "does not stamp the Claude default onto %s ACPX drafts",
+  (acpxAgent) => {
+    const withoutModel = normalizeAndrecompRunnerAdapterConfig("andrecomp_runner", {
+      provider: "acpx",
+      acpxAgent,
+    });
+    expect(withoutModel).toMatchObject({ provider: "acpx", acpxAgent });
+    expect(withoutModel.model).toBeUndefined();
+
+    const blankModel = normalizeAndrecompRunnerAdapterConfig("andrecomp_runner", {
+      provider: "acpx",
+      acpxAgent,
+      model: "",
+    });
+    expect(blankModel.model).toBe("");
+
+    const explicit = normalizeAndrecompRunnerAdapterConfig("andrecomp_runner", {
+      provider: "acpx",
+      acpxAgent,
+      model: "explicit-provider-model",
+    });
+    expect(explicit.model).toBe("explicit-provider-model");
+  },
+);
+
+it("defaults Grok ACPX drafts to grok-4.7 without stamping the Claude default", () => {
+  expect(normalizeAndrecompRunnerAdapterConfig("andrecomp_runner", { provider: "acpx", acpxAgent: "grok" }))
+    .toMatchObject({ provider: "acpx", acpxAgent: "grok", model: "grok-4.7" });
+  expect(normalizeAndrecompRunnerAdapterConfig("andrecomp_runner", { provider: "acpx", acpxAgent: "grok", model: "grok-custom" }))
+    .toMatchObject({ provider: "acpx", acpxAgent: "grok", model: "grok-custom" });
+});
+
 it("reserves identity credentials even for mixed-case inherited or configured keys", () => {
   const keys = ["ANDRECOMP_AGENT_KEY_ID", "Andrecomp_Agent_Public_Key", "andrecomp_agent_private_key"];
   const inherited = Object.fromEntries(keys.map(key => [key, "host-override"]));

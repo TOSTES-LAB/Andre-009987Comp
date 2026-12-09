@@ -15,6 +15,7 @@ import { redactCommandText } from "./command-redaction.js";
 import { andrecompChatFilePreparationDelivery } from "./chat-file-delivery.js";
 import { withoutModelHiddenRunIds } from "./model-facing-history.js";
 import {
+  ANDRECOMP_RUNNER_DEFAULT_ACPX_GROK_MODEL,
   ANDRECOMP_RUNNER_PERMISSION_CAPABILITIES,
   resolveAndrecompRunnerModel,
   normalizeLegacyRunnerProvider,
@@ -4546,8 +4547,11 @@ export function normalizeAndrecompRunnerAdapterConfig(
   }
   if (next.provider === "acpx") {
     next.acpxAgent ??= "claude";
-    if (next.acpxAgent !== "pi" && next.acpxAgent !== "kimi") {
+    if (next.acpxAgent === "claude") {
       next.model = resolveAndrecompRunnerModel("acpx", config.model);
+    } else if (next.acpxAgent === "grok") {
+      const configured = typeof config.model === "string" ? config.model.trim() : "";
+      next.model = configured || ANDRECOMP_RUNNER_DEFAULT_ACPX_GROK_MODEL;
     }
   }
   // No stored lifecycle means the product default for these providers; never

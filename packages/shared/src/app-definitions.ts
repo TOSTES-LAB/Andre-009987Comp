@@ -20,6 +20,7 @@ export const CONNECTABLE_APP_SLUGS = new Set([
   "arcade",
   "executor",
   "slack",
+  "slackbot",
   "notion",
   "andrecomp-notebook",
   "railway",
