@@ -1,6 +1,6 @@
 import { assertMcpClientMirrorEnvelope } from "./public-mcp/client-mirror-wire.js";
 import { providerRetryAt } from "./provider-retry-after.js";
-import { SLACK_MANAGER_SCOPES, ASANA_CONNECTOR_SCOPES, LINKEDIN_CONNECTOR_SCOPES, appDefinitionForDeployment, isAsanaConnectorProfileId, isLinkedInConnectorProfileId, type AsanaConnectorProfileId, type LinkedInConnectorProfileId } from "@andrecomp/shared";
+import { SLACK_MANAGER_SCOPES, ASANA_CONNECTOR_SCOPES, BUFFER_CONNECTOR_SCOPES, LINKEDIN_CONNECTOR_SCOPES, appDefinitionForDeployment, isAsanaConnectorProfileId, isBufferConnectorProfileId, isLinkedInConnectorProfileId, type AsanaConnectorProfileId, type BufferConnectorProfileId, type LinkedInConnectorProfileId } from "@andrecomp/shared";
 import {
   createDecipheriv,
   createHash,
@@ -39,8 +39,8 @@ export { GOOGLE_WORKSPACE_CONNECTOR_PROFILES };
 
 export type AndrecompCloudConnectorEnvironment = "development" | "test" | "staging" | "production";
 export type AndrecompCloudConnectorOperation = "status" | "session" | "claim" | "refresh" | "revoke" | "webhook-bind" | "event-lease" | "event-ack" | "github-app" | "slack-events" | "slack-forms" | "mcp-client-mirror" | "mcp-revocation-index";
-export type AndrecompCloudConnectorProfileId = GoogleWorkspaceConnectorProfileId | GitHubConnectorProfileId | AsanaConnectorProfileId | LinkedInConnectorProfileId | "slack.manager" | "github.bot" | "tailscale.tailnet";
-export type AndrecompCloudConnectorProvider = "google" | "github" | "asana" | "linkedin" | "slack" | "tailscale";
+export type AndrecompCloudConnectorProfileId = GoogleWorkspaceConnectorProfileId | GitHubConnectorProfileId | AsanaConnectorProfileId | BufferConnectorProfileId | LinkedInConnectorProfileId | "slack.manager" | "github.bot" | "tailscale.tailnet";
+export type AndrecompCloudConnectorProvider = "google" | "github" | "asana" | "buffer" | "linkedin" | "slack" | "tailscale";
 
 export type AndrecompCloudConnectorConfig = {
   baseUrl: string;
@@ -1070,6 +1070,9 @@ function connectorProfileDefinition(profile: AndrecompCloudConnectorProfileId): 
   if (isAsanaConnectorProfileId(profile)) {
     return { provider: "asana", scopes: ASANA_CONNECTOR_SCOPES };
   }
+  if (isBufferConnectorProfileId(profile)) {
+    return { provider: "buffer", scopes: BUFFER_CONNECTOR_SCOPES };
+  }
   if (isLinkedInConnectorProfileId(profile)) {
     return { provider: "linkedin", scopes: LINKEDIN_CONNECTOR_SCOPES };
   }
@@ -1088,6 +1091,9 @@ function isExpectedProviderAuthorizationUrl(
   if (isAsanaConnectorProfileId(profile)) {
     return url.origin === "https://app.asana.com" && url.pathname === "/-/oauth_authorize";
   }
+  if (isBufferConnectorProfileId(profile)) {
+    return url.origin === "https://auth.buffer.com" && url.pathname === "/auth";
+  }
   if (isLinkedInConnectorProfileId(profile)) {
     return url.origin === "https://www.linkedin.com" && url.pathname === "/oauth/v2/authorization";
   }
@@ -1098,7 +1104,7 @@ function isExpectedProviderAuthorizationUrl(
 }
 
 function isAndrecompCloudConnectorProfileId(value: string): value is AndrecompCloudConnectorProfileId {
-  return value === "tailscale.tailnet" || value === "slack.manager" || isGoogleWorkspaceConnectorProfileId(value) || isGitHubConnectorProfileId(value) || isAsanaConnectorProfileId(value) || isLinkedInConnectorProfileId(value);
+  return value === "tailscale.tailnet" || value === "slack.manager" || isGoogleWorkspaceConnectorProfileId(value) || isGitHubConnectorProfileId(value) || isAsanaConnectorProfileId(value) || isBufferConnectorProfileId(value) || isLinkedInConnectorProfileId(value);
 }
 
 async function sha256Base64Url(value: string): Promise<string> {

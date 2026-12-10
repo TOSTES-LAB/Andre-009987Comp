@@ -36,7 +36,7 @@ export function nativeToolContractFingerprintForTarget(
   return `sha256:${createHash("sha256")
     .update(
       JSON.stringify({
-        schema: "andrecomp.native-tool-contract.v19",
+        schema: "andrecomp.native-tool-contract.v20",
         executionTargetKind,
         advertisementPolicy: {
           // Direct provider threads retain declarations from thread/start.
