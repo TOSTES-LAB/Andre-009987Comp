@@ -688,7 +688,6 @@ export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExe
         await dispatchWithTiming(
           (markDispatchStarted) => {
             return executeAndrecompNativeSession({
-              casesEnabled: context.andrecompCasesEnabled === true,
               responsibilitiesEnabled: context.andrecompResponsibilitiesEnabled === true,
               db,
               execution: nativeExecution,

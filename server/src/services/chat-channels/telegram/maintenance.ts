@@ -47,6 +47,7 @@ import { classifyChatPublicationError } from "../../chat-publication-errors.js";
 import type { EndpointRecord } from "../runtime-types.js";
 
 export const TELEGRAM_COMMANDS = [
+  { command: "connect", description: "Link your Telegram account to Andrecomp" },
   { command: "task", description: "Start or continue a Andrecomp task" },
   { command: "status", description: "Show the active Andrecomp task" },
   { command: "new", description: "Start a new task after the current one" },
@@ -666,6 +667,7 @@ export function createTelegramMaintenance(db: Db, options: TelegramMaintenanceOp
   ) {
     if (
       endpoint.provider !== "telegram" ||
+      endpoint.setup.telegramTransport === "long_polling" ||
       !endpoint.botExternalId ||
       !getWebhookPublicBaseUrl()
     )

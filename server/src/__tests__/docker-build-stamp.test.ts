@@ -197,8 +197,9 @@ describe("Standard image remote provider pack", () => {
     expect(pack).toContain("Skipping remote provider pack");
     expect(production.match(/^COPY .*--from=runner-provider-pack .*$/gm)).toEqual([
       "COPY --link --chown=0:0 --from=runner-provider-pack /provider-pack-large/ /opt/andrecomp-runner/provider-pack/",
+      "COPY --link --chown=0:0 --from=runner-provider-pack /provider-pack-archives-stable/ /opt/andrecomp-runner/",
       "COPY --chown=0:0 --from=runner-provider-pack /provider-pack /opt/andrecomp-runner/provider-pack",
-      "COPY --from=runner-provider-pack /provider-pack-transport/ /opt/andrecomp-runner/",
+      "COPY --chown=0:0 --from=runner-provider-pack /provider-pack-transport/ /opt/andrecomp-runner/",
     ]);
     expect(production).toContain("--from=runner-provider-pack /provider-pack /opt/andrecomp-runner/provider-pack");
     expect(production).not.toContain("--chown=node:node --from=runner-provider-pack");
