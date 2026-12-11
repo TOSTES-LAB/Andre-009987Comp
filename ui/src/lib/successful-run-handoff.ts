@@ -6,7 +6,7 @@ export const SUCCESSFUL_RUN_HANDOFF_ESCALATED_ACTION = "issue.successful_run_han
 export const SUCCESSFUL_RUN_HANDOFF_REQUIRED_NOTICE_BODY =
   "Andrecomp needs a disposition before this issue can continue.";
 export const SUCCESSFUL_RUN_HANDOFF_EXHAUSTED_NOTICE_BODY =
-  "Andrecomp could not resolve this issue's missing disposition automatically. The source assignment is unchanged and a board decision is required.";
+  "Andrecomp could not resolve this issue's missing disposition automatically. The source assignment is unchanged and a user decision is required.";
 
 export function isSuccessfulRunHandoffActivity(action: string) {
   return action === SUCCESSFUL_RUN_HANDOFF_REQUIRED_ACTION
@@ -77,6 +77,7 @@ export function isSuccessfulRunHandoffComment(text: string) {
 export function isSuccessfulRunHandoffEscalationComment(text: string) {
   const trimmed = text.trim();
   return trimmed === SUCCESSFUL_RUN_HANDOFF_EXHAUSTED_NOTICE_BODY
+    || trimmed === "Andrecomp could not resolve this issue's missing disposition automatically. The source assignment is unchanged and a board decision is required."
     || /^Andrecomp exhausted the bounded successful-run handoff correction\b/i.test(trimmed);
 }
 

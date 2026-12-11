@@ -132,8 +132,11 @@ is required. Events also notify work queued behind another active assignment.
 
 Dot calls `andrecomp_finish` or `andrecomp_block` through the tool bridge, then
 ends the external turn with `andrecomp_dot_finish` using exactly the accepted
-structured report. Andrecomp's ordinary result and status finalizers decide
-the task disposition. Dot can also discover its assigned tasks and request
+structured report. Every accepted assignment, including a chat reply, follows
+this completion exchange. `andrecomp_dot_read` includes the steps in
+`completionInstructions` so they remain available when the saved instructions
+reach their display limit. Andrecomp's ordinary result and status finalizers
+decide the task disposition. Dot can also discover its assigned tasks and request
 normal admission with `andrecomp_dot_tasks` and `andrecomp_dot_request_work`.
 
 The completion tool returns its canonical accepted report. The final turn can

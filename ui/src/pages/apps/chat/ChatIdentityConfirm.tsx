@@ -92,7 +92,7 @@ export function ChatIdentityConfirm() {
     );
   }
   const identity = preview.data;
-  const andrecompAccount = local ? "Local Board" :
+  const andrecompAccount = local ? "Local user" :
     session.data?.user.name?.trim() ||
     session.data?.user.email?.trim() ||
     session.data?.user.id ||

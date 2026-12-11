@@ -12,6 +12,7 @@ const ENV_KEYS = [
   "ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID",
   "ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY",
   "ANDRECOMP_CLOUD_CONNECTOR_SEAL_PRIVATE_KEY",
+  "ANDRECOMP_ID_CONNECTOR_INSTANCE_ID",
 ] as const;
 
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -55,10 +56,10 @@ afterEach(() => {
 });
 
 describe("createSlackManagerGrants defaultMethod on Cloud vs self-hosted", () => {
-  it("selects managed setup on pre-pool Cloud stacks where isCloudManagedInstance is true without runtime identity", () => {
+  it("selects managed setup by default on Cloud stacks when ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED is unset", () => {
     setEnv({
       ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token-fixture",
-      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: "true",
+      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: undefined,
       ANDRECOMP_CLOUD_CONNECTOR_BASE_URL: "https://my.andrecomp.app",
       ANDRECOMP_CLOUD_CONNECTOR_ENVIRONMENT: "production",
       ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID: "stack-andrecomp",
@@ -84,17 +85,64 @@ describe("createSlackManagerGrants defaultMethod on Cloud vs self-hosted", () =>
     expect(grants.defaultMethod()).toBe("automatic");
   });
 
-  it("stays automatic on Cloud stacks when ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED is not true", () => {
+  it("stays automatic on Cloud stacks when ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED is set to a falsy kill-switch value", () => {
+    for (const value of ["false", " FALSE ", "0", "no", "off"]) {
+      setEnv({
+        ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token-fixture",
+        ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: value,
+        ANDRECOMP_CLOUD_CONNECTOR_BASE_URL: "https://my.andrecomp.app",
+        ANDRECOMP_CLOUD_CONNECTOR_ENVIRONMENT: "production",
+        ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID: "stack-andrecomp",
+        ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY: rawPrivateKey("ed25519"),
+        ANDRECOMP_CLOUD_CONNECTOR_SEAL_PRIVATE_KEY: rawPrivateKey("x25519"),
+      });
+      const grants = createSlackManagerGrants(minimalStore());
+      expect(grants.defaultMethod(), `value=${JSON.stringify(value)}`).toBe("automatic");
+    }
+  });
+
+  it("stays automatic on Cloud stacks when Cloud connector env config is absent", () => {
     setEnv({
       ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token-fixture",
-      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: "false",
-      ANDRECOMP_CLOUD_CONNECTOR_BASE_URL: "https://my.andrecomp.app",
-      ANDRECOMP_CLOUD_CONNECTOR_ENVIRONMENT: "production",
-      ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID: "stack-andrecomp",
-      ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY: rawPrivateKey("ed25519"),
-      ANDRECOMP_CLOUD_CONNECTOR_SEAL_PRIVATE_KEY: rawPrivateKey("x25519"),
+      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_BASE_URL: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_ENVIRONMENT: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_SEAL_PRIVATE_KEY: undefined,
+      ANDRECOMP_ID_CONNECTOR_INSTANCE_ID: undefined,
     });
     const grants = createSlackManagerGrants(minimalStore());
     expect(grants.defaultMethod()).toBe("automatic");
+  });
+
+  it("falls back to automatic on Cloud stacks when connector env config is partial, invalid, or legacy", () => {
+    setEnv({
+      ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token-fixture",
+      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID: "stack-andrecomp",
+      ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_SEAL_PRIVATE_KEY: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_ENVIRONMENT: "production",
+    });
+    expect(createSlackManagerGrants(minimalStore()).defaultMethod()).toBe("automatic");
+
+    setEnv({
+      ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token-fixture",
+      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: undefined,
+      ANDRECOMP_ID_CONNECTOR_INSTANCE_ID: "legacy-stack",
+    });
+    expect(createSlackManagerGrants(minimalStore()).defaultMethod()).toBe("automatic");
+
+    setEnv({
+      ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN: "tenant-token-fixture",
+      ANDRECOMP_SLACK_MANAGED_SETUP_ENABLED: undefined,
+      ANDRECOMP_CLOUD_CONNECTOR_BASE_URL: "https://my.andrecomp.app",
+      ANDRECOMP_CLOUD_CONNECTOR_ENVIRONMENT: "production",
+      ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID: "stack-andrecomp",
+      ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY: "not-a-valid-ed25519-key",
+      ANDRECOMP_CLOUD_CONNECTOR_SEAL_PRIVATE_KEY: "not-a-valid-x25519-key",
+    });
+    expect(createSlackManagerGrants(minimalStore()).defaultMethod()).toBe("automatic");
   });
 });

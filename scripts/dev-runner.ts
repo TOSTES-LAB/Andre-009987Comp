@@ -11,6 +11,15 @@ import {
   resolveNativeRunnerDevBinary,
   resolveNativeRunnerRequirement,
 } from "./dev-runner-native-binary.mjs";
+import {
+  describeConfiguredDevMode,
+  formatIgnoredDeploymentEnvWarning,
+  ignoredDeploymentEnvKeys,
+  pickDeploymentEnv,
+  readConfiguredDevDeployment,
+  resolveDevRunnerConfigPath,
+  resolveServerCwdEnvPath,
+} from "./dev-runner-deployment.ts";
 import { applyDevRunnerOptions } from "./dev-runner-options.ts";
 import { collectWatchedSnapshot as collectDevServerWatchedSnapshot, diffSnapshots } from "./dev-runner-snapshot.mjs";
 import { createDevServiceIdentity, repoRoot } from "./dev-service-profile.ts";
@@ -43,6 +52,7 @@ try {
   process.exit(1);
 }
 
+const shellDeploymentEnv = pickDeploymentEnv(process.env);
 const worktreeEnvBootstrap = bootstrapDevRunnerWorktreeEnv(repoRoot, process.env);
 if (worktreeEnvBootstrap.missingEnv) {
   console.error(
@@ -186,6 +196,12 @@ if (mode === "watch") {
   env.ANDRECOMP_MIGRATION_AUTO_APPLY ??= "true";
 }
 
+const devRunnerConfigPath = resolveDevRunnerConfigPath(env, repoRoot);
+const configuredDevDeployment = readConfiguredDevDeployment(
+  devRunnerConfigPath,
+  resolveServerCwdEnvPath(env, repoRoot),
+);
+
 if (tailscaleAuth || bindMode) {
   const effectiveBind = bindMode ?? "lan";
   if (tailscaleAuth) {
@@ -201,7 +217,9 @@ if (tailscaleAuth || bindMode) {
     delete env.ANDRECOMP_DEPLOYMENT_MODE;
     delete env.ANDRECOMP_DEPLOYMENT_EXPOSURE;
     delete env.ANDRECOMP_AUTH_BASE_URL_MODE;
-    console.log("[andrecomp] dev mode: local_trusted (bind=loopback)");
+    console.log(
+      `[andrecomp] dev mode: ${describeConfiguredDevMode(configuredDevDeployment, "local_trusted (bind=loopback)")}`,
+    );
   } else {
     env.ANDRECOMP_DEPLOYMENT_MODE = "authenticated";
     env.ANDRECOMP_DEPLOYMENT_EXPOSURE = "private";
@@ -216,8 +234,14 @@ if (tailscaleAuth || bindMode) {
   delete env.ANDRECOMP_DEPLOYMENT_MODE;
   delete env.ANDRECOMP_DEPLOYMENT_EXPOSURE;
   delete env.ANDRECOMP_AUTH_BASE_URL_MODE;
-  console.log("[andrecomp] dev mode: local_trusted (default)");
+  console.log(`[andrecomp] dev mode: ${describeConfiguredDevMode(configuredDevDeployment)}`);
 }
+
+const ignoredDeploymentEnvWarning = formatIgnoredDeploymentEnvWarning(
+  ignoredDeploymentEnvKeys(shellDeploymentEnv, env, configuredDevDeployment),
+  devRunnerConfigPath,
+);
+if (ignoredDeploymentEnvWarning) console.warn(ignoredDeploymentEnvWarning);
 
 const serverPort = Number.parseInt(env.PORT ?? process.env.PORT ?? "3100", 10) || 3100;
 const devService = createDevServiceIdentity({

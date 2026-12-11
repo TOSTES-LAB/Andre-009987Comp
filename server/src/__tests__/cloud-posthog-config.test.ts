@@ -125,4 +125,21 @@ describe("resolveCloudPostHogConfig", () => {
       ANDRECOMP_POSTHOG_REPLAY_ENABLED: "0",
     })?.replayWorkContentEnabled).toBe(false);
   });
+
+  it("resolves stackUrl from public URL or primary host", () => {
+    expect(
+      resolveCloudPostHogConfig({
+        ...CLOUD,
+        ANDRECOMP_PUBLIC_URL: "https://andrecomp.staging.andrecomp.app/some/path",
+        ANDRECOMP_PRIMARY_HOST: "fallback.staging.andrecomp.app",
+      })?.stackUrl,
+    ).toBe("https://andrecomp.staging.andrecomp.app");
+    expect(
+      resolveCloudPostHogConfig({
+        ...CLOUD,
+        ANDRECOMP_PRIMARY_HOST: "acme.andrecomp.app",
+      })?.stackUrl,
+    ).toBe("https://acme.andrecomp.app");
+    expect(resolveCloudPostHogConfig(CLOUD)).not.toHaveProperty("stackUrl");
+  });
 });
