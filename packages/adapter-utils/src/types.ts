@@ -672,7 +672,7 @@ export interface AndrecompQuestion {
   /** Editable starting text, never an implicit or submitted answer. Text mode only. */
   initialText?: string;
   options?: AndrecompQuestionOption[];
-  customAnswer?: { enabled: true; label?: string; placeholder?: string };
+  customAnswer?: { enabled: boolean; label?: string; placeholder?: string };
   textValidation?: {
     minLength?: number;
     maxLength?: number;

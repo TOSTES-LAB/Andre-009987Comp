@@ -1466,7 +1466,7 @@ export interface AndrecompQuestionSetQuestion {
   initialText?: string;
   options?: AndrecompQuestionSetOption[];
   customAnswer?: {
-    enabled: true;
+    enabled: boolean;
     label?: string;
     placeholder?: string;
   };

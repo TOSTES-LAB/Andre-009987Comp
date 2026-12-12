@@ -135,6 +135,7 @@ export const NativeEnvironmentProbeCleanupError = runner.NativeEnvironmentProbeC
 export const SemanticToolOutcomeUnknownError = runner.SemanticToolOutcomeUnknownError;
 export const dispatchToolCallback = runner.dispatchToolCallback;
 export const recoverToolCallback = runner.recoverToolCallback;
+export const toolCallbackOwnedByThisProcess = runner.toolCallbackOwnedByThisProcess;
 export type SemanticInputAdmission = import("@andrecomp/andrecomp-runner").SemanticInputAdmission;
 export const AndrecompSemanticDispatcher = runner.AndrecompSemanticDispatcher;
 export const CAPABILITY_SEMANTIC_TOOL_CATALOG =

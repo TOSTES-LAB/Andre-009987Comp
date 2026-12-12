@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "slug": "speko",
   "name": "Speko",
-  "description": "Talk with a Andrecomp agent through an experimental hosted voice connection.",
+  "description": "Talk with a Andrecomp agent through a hosted voice and phone connection.",
   "categories": [
     "communication"
   ],
