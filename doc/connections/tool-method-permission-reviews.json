@@ -122,6 +122,36 @@
       "liveProof": "not-run"
     },
     {
+      "app": "google-workspace-closed-beta",
+      "method": "customer-workspace-oauth",
+      "auth": "oauth",
+      "policy": "explicit",
+      "requestedScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.compose",
+        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/documents.readonly",
+        "https://www.googleapis.com/auth/documents",
+        "https://www.googleapis.com/auth/spreadsheets.readonly",
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/presentations.readonly",
+        "https://www.googleapis.com/auth/presentations",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+        "https://www.googleapis.com/auth/calendar.events.freebusy",
+        "https://www.googleapis.com/auth/calendar.events.readonly",
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "capability": "write",
+      "supportedActions": "Self-managed customer OAuth grant for selected Gmail, Drive (Docs, Sheets, Slides), and Calendar services. Uses the same read/write selection allowlist as google-workspace while the official Andrecomp Google app is in review.",
+      "evidence": [
+        "https://developers.google.com/workspace/guides/configure-mcp-servers",
+        "https://developers.google.com/identity/protocols/oauth2/resources/granular-permissions"
+      ],
+      "reviewedAt": "2026-12-13",
+      "liveProof": "not-run"
+    },
+    {
       "app": "airtable",
       "method": "mcp-oauth",
       "auth": "oauth",
@@ -3293,6 +3323,59 @@
       ],
       "reviewedAt": "2026-12-12",
       "liveProof": "verified-live: Connected live via browser OAuth DCR against `https://mcp.canva.com/mcp`, discovered 40 MCP tools (20 read, 20 write) all defaulted to Allowed, and executed a real Andrecomp agent task returning live account and design records. (write mutations and token refresh not separately exercised in automated run)"
+    },
+    {
+      "app": "otter-ai",
+      "method": "mcp-oauth",
+      "auth": "oauth",
+      "policy": "explicit",
+      "requestedScopes": [
+        "profile:read",
+        "conversations:read"
+      ],
+      "capability": "read",
+      "supportedActions": "Search and read Otter.ai meeting transcripts, summaries, and action items via Otter.ai hosted MCP.",
+      "evidence": [
+        "https://mcp.otter.ai/mcp",
+        "https://otter.ai/"
+      ],
+      "reviewedAt": "2026-12-12",
+      "liveProof": "verified-live: Connected live via browser OAuth DCR against `https://mcp.otter.ai/mcp`, discovered 8 MCP tools all defaulted to Allowed, and executed a real Andrecomp agent task returning live user info, meetings, and verbatim transcript text. (write mutations and token refresh not separately exercised in automated run)"
+    },
+    {
+      "app": "apollo",
+      "method": "mcp-oauth",
+      "auth": "oauth",
+      "policy": "explicit",
+      "requestedScopes": [
+        "read_user_profile",
+        "app_scopes",
+        "mcp_scope"
+      ],
+      "capability": "write",
+      "supportedActions": "Search and enrich Apollo.io contacts, accounts, sequences, and outreach data via Apollo hosted MCP.",
+      "evidence": [
+        "https://mcp.apollo.io/mcp",
+        "https://docs.apollo.io/"
+      ],
+      "reviewedAt": "2026-12-12",
+      "liveProof": "verified-live: Connected live via `x-api-key` against `https://mcp.apollo.io/mcp`, discovered 107 MCP tools (43 read, 64 write) all defaulted to Allowed, and executed a real Andrecomp agent task receiving a live Apollo MCP response. (write mutations and token refresh not separately exercised in automated run)"
+    },
+    {
+      "app": "apollo",
+      "method": "mcp-api-key",
+      "auth": "api_key",
+      "policy": "provider-key",
+      "requestedScopes": [],
+      "capability": "provider-controlled",
+      "supportedActions": "Search and enrich Apollo.io contacts and accounts via Apollo hosted MCP using an Apollo API key.",
+      "evidence": [
+        "https://mcp.apollo.io/mcp",
+        "https://docs.apollo.io/docs/create-api-key"
+      ],
+      "reviewedAt": "2026-12-12",
+      "liveProof": "verified-live: Connected live via `x-api-key` against `https://mcp.apollo.io/mcp`, discovered 107 MCP tools (43 read, 64 write) all defaulted to Allowed, and executed a real Andrecomp agent task receiving a live Apollo MCP response. (write mutations and token refresh not separately exercised in automated run)",
+      "keyPermissions": "Create a scoped Apollo API key in Settings -> Integrations -> API Keys."
     }
   ]
 }

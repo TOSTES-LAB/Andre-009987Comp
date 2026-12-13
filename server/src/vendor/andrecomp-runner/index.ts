@@ -138,6 +138,7 @@ export const SemanticToolOutcomeUnknownError = runner.SemanticToolOutcomeUnknown
 export const dispatchToolCallback = runner.dispatchToolCallback;
 export const recoverToolCallback = runner.recoverToolCallback;
 export const toolCallbackOwnedByThisProcess = runner.toolCallbackOwnedByThisProcess;
+export const toolCallbackRunningInThisProcess = runner.toolCallbackRunningInThisProcess;
 export type SemanticInputAdmission = import("@andrecomp/andrecomp-runner").SemanticInputAdmission;
 export const AndrecompSemanticDispatcher = runner.AndrecompSemanticDispatcher;
 export const CAPABILITY_SEMANTIC_TOOL_CATALOG =

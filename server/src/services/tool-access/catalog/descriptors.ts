@@ -1,6 +1,6 @@
 import { nativeProviderCatalogFor } from "../../native-provider-catalogs.js";
 import { restConnectorFor } from "../../connectors/rest-registry.js";
-import { googleWorkspaceToolTarget } from "@andrecomp/shared";
+import { googleWorkspaceToolTarget, isGoogleWorkspaceUnifiedSlug } from "@andrecomp/shared";
 import { BROWSER_USE_TOOLS } from "@andrecomp/shared";
 import { isMemoryConnectorId } from "@andrecomp/shared";
 import { readMcpAppToolUi, readMcpIcons, type McpAppToolUi, type McpIcon } from "@andrecomp/shared";
@@ -117,7 +117,7 @@ export function classifyRisk(
   tool: McpToolDescriptor,
   sourceTemplateKey?: string | null,
 ): ToolRiskLevel {
-  if (sourceTemplateKey === "google-workspace") {
+  if (isGoogleWorkspaceUnifiedSlug(sourceTemplateKey)) {
     const target = googleWorkspaceToolTarget(tool.name);
     if (!target) return "destructive";
     const risk = classifyRisk({ ...tool, name: target.upstreamName }, target.appSlug);

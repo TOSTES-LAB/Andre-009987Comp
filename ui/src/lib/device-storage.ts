@@ -21,6 +21,7 @@ export const DEVICE_STORAGE_KEYS = {
   coordinatorSidebarWidth: "andrecomp.coordinator.sidebar-width",
   panelVisible: "andrecomp:panel-visible",
   skillFolderRailWidth: "andrecomp.skills.folderRail.width",
+  recordDetailDrawerWidth: "andrecomp.records.detailDrawer.width",
   artifactsLayout: "andrecomp.artifacts.layout",
   skillStudioPaneSizes: "skillStudio.paneSizes",
   taskDetailPropertiesPaneWidth: "taskChatRedesign.taskDetailPropertiesPaneWidth",

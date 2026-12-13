@@ -1,6 +1,6 @@
 import { connectionActorUserId } from "../actor.js";
 import type { ActorInfo } from "../types.js";
-import { isPluginAppSlug, isRemoteMcpConnectorMethod } from "@andrecomp/shared";
+import { isGoogleWorkspaceUnifiedSlug, isPluginAppSlug, isRemoteMcpConnectorMethod } from "@andrecomp/shared";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@andrecomp/db";
 import { issueThreadInteractions, toolConnectionInstalls, toolConnections, toolProfiles } from "@andrecomp/db";
@@ -85,7 +85,7 @@ export function createOAuthCatalogCompletion(db: Db, finishGalleryAppConnection:
     // company install is always an explicit operator choice.
     const preserveEmptyInstalls = Boolean(existingAppProfile)
       || isPluginAppSlug(input.connection.config.sourceTemplateKey)
-      || input.connection.config.sourceTemplateKey === "google-workspace"
+      || isGoogleWorkspaceUnifiedSlug(input.connection.config.sourceTemplateKey)
       || isRemoteMcpConnectorMethod(
         input.connection.config.sourceTemplateKey,
         input.connection.config.connectionMethodKey,
