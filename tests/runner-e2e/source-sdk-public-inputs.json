@@ -1,6 +1,6 @@
 {
   "inputs": {
-    "package.json": "3970897ed2d4e3f246b92858c426eb8f8ca0f031",
+    "package.json": "5f4045880078af2a234f06ed8aab432a490a1219",
     "packages/plugins/sdk/package.json": "b7a4936e2803fd0d3b32dd7f17fc1ea86609ead0",
     "packages/plugins/sdk/src/bundlers.ts": "883bf3d9f2bd42877cfc0c3707cd882a6f6248d0",
     "packages/plugins/sdk/src/define-plugin.ts": "a99e07ce77ef72fcf1df1347346aacb8ba12e284",
@@ -59,7 +59,7 @@
     "packages/shared/src/agent-observability.ts": "a78541c71f2a46be9b8d5c11efceced6d67cd520",
     "packages/shared/src/agent-runner.test.ts": "d02d0bba0cf57838011d4ec5f1304b65c15cff56",
     "packages/shared/src/agent-runner.ts": "8d60a246a8eb0d6304642a28926516066b459b4f",
-    "packages/shared/src/agent-setup-progress.ts": "44e3b42853c8c3c795d2b5701a371d95c69adf55",
+    "packages/shared/src/agent-setup-progress.ts": "8bd9360c8b3342e08d42f718cf2f2aec9e58c0d8",
     "packages/shared/src/agent-url-key.ts": "d0ec20b3ea1636a960bc5372a2c1e5a124bc5511",
     "packages/shared/src/aggregator-app-catalog.test.ts": "55fe8e12b823129298cf768301a91ed389b3aa6e",
     "packages/shared/src/aggregator-app-catalog.ts": "83d0009b8509ac3dd3979a72cad51d1cabc13435",
@@ -633,12 +633,12 @@
     "packages/shared/src/worktree-seed-source.test.ts": "852856b1b5b8f4d0d3dada6501886fe50a2c2dde",
     "packages/shared/src/worktree-seed-source.ts": "3d1a09bed2d969feabef3400ff84fd499c1408f4",
     "packages/shared/tsconfig.json": "5a24989cd30dcf3749ca7e60d4e83d6ddbb14714",
-    "pnpm-lock.yaml": "989b61a3c1259a7ead91a7e18cf8f599672c6c19",
+    "pnpm-lock.yaml": "834efca1d9485472d8ea67fb19396779f949ff73",
     "scripts/ensure-plugin-build-deps.mjs": "356e0e0f80e50890067027da3003485cf5d2ccbe",
     "tsconfig.base.json": "2d0e41f723add0c678936eb9ae1c60eab710f8e0",
     "tsconfig.json": "994ee490fb97be7cc0954f4dfd88cf0723290e6c"
   },
-  "lockSha256": "fbbd48cbe75c04dc07826d0fb68448770a1fc24c576ceb59f89bf3cabac49f81",
+  "lockSha256": "d7b0af0f15c1fa58d65d3e8fa0f6b8efeb25261c237e6156829dbe56e0777389",
   "compilerPackageSha256": "3722b30210616a13a3213ded11575ba6b2dbab10c32a5ef67afca8513e27017e",
   "parserPackageSha256": "6d6a65b879cd7cd249a4367c0b57cce00e78c728de45056ac2a5ca1d1f528d1a",
   "parserEntrySha256": "6969920ae0610df927b6b3e675d1309372c268e36d391652af8e3e0183cbe8f8",
