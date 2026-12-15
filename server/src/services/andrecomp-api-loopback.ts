@@ -34,6 +34,7 @@ export function fetchAndrecompApiMultipart(input: {
   path: string;
   form: FormData;
   headers?: Record<string, string>;
+  timeoutMs?: number;
   fetcher?: typeof fetch;
 }): Promise<Response> {
   const base = andrecompApiBaseUrl(input.apiUrl);
@@ -41,6 +42,6 @@ export function fetchAndrecompApiMultipart(input: {
     method: input.method ?? "POST",
     headers: { Authorization: `Bearer ${input.token}`, ...input.headers },
     body: input.form,
-    signal: AbortSignal.timeout(LOOPBACK_TIMEOUT_MS),
+    signal: AbortSignal.timeout(input.timeoutMs ?? LOOPBACK_TIMEOUT_MS),
   });
 }

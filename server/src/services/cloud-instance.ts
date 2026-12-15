@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { ManagedExperimentalFeatureKey } from "@andrecomp/shared";
 
 const CLOUD_STAGING_EXPERIMENTAL_KEYS: ReadonlySet<string> = new Set([
@@ -74,8 +74,85 @@ export function isCloudManagedInstance(
 ): boolean {
   return (
     normalizeOptionalEnvValue(env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN) !== null ||
+    normalizeOptionalEnvValue(env.ANDRECOMP_CLOUD_TENANT_STACK_TOKEN) !== null ||
     env.ANDRECOMP_MANAGED_CONFIG !== undefined
   );
+}
+
+/** Header carrying the shared tenant server token (`ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN`). */
+export const CLOUD_TENANT_SERVER_TOKEN_HEADER = "x-andrecomp-cloud-tenant-token";
+/**
+ * Header carrying this instance's per-workspace server credential
+ * (`ANDRECOMP_CLOUD_TENANT_STACK_TOKEN`). Unlike the shared token, Andrecomp
+ * Cloud issues a distinct value to each workspace, so it only ever vouches
+ * for requests about this workspace.
+ */
+export const CLOUD_TENANT_STACK_TOKEN_HEADER = "x-andrecomp-cloud-tenant-stack-token";
+
+export type CloudTenantCredential = "workspace" | "shared";
+
+function constantTimeEqual(left: string, right: string): boolean {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+/**
+ * Which server credential Andrecomp Cloud presented on a trusted-header
+ * request, or null. Each header is compared only with its own variable: the
+ * per-workspace credential on its own header, the shared one on the existing
+ * header. Accepting both lets Cloud roll the per-workspace credential out,
+ * and later replace the shared value with this workspace's own value,
+ * without a window where proxied requests fail.
+ */
+export function presentedCloudTenantCredential(
+  header: (name: string) => string | undefined,
+  env: CloudInstanceEnv = process.env,
+): CloudTenantCredential | null {
+  const matches = (name: string, expected: string | undefined) => {
+    const configured = expected?.trim();
+    const presented = header(name)?.trim();
+    return !!configured && !!presented && constantTimeEqual(presented, configured);
+  };
+  if (matches(CLOUD_TENANT_STACK_TOKEN_HEADER, env.ANDRECOMP_CLOUD_TENANT_STACK_TOKEN)) return "workspace";
+  if (matches(CLOUD_TENANT_SERVER_TOKEN_HEADER, env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN)) return "shared";
+  return null;
+}
+
+/**
+ * Whether trusted headers naming `stackId` may be accepted with `credential`.
+ * Trusted headers only ever describe this workspace: the per-workspace
+ * credential requires a configured `ANDRECOMP_CLOUD_STACK_ID` and an exact
+ * match, and the shared one must match it whenever it is configured.
+ */
+export function cloudTenantStackIdAccepted(
+  credential: CloudTenantCredential,
+  stackId: string,
+  env: CloudInstanceEnv = process.env,
+): boolean {
+  const configuredStackId = normalizeOptionalEnvValue(env.ANDRECOMP_CLOUD_STACK_ID);
+  if (configuredStackId === null) return credential === "shared";
+  return stackId === configuredStackId;
+}
+
+/**
+ * Credential headers for this instance's server-to-server calls to Andrecomp
+ * Cloud, or null when none is configured. Both values are presented when both
+ * are configured so the call authenticates against Cloud deployments that
+ * only know one of them; Cloud checks the per-workspace value against the
+ * `x-andrecomp-cloud-stack-id` the caller sends.
+ */
+export function cloudTenantServerCallHeaders(
+  env: CloudInstanceEnv = process.env,
+): Record<string, string> | null {
+  const sharedToken = normalizeOptionalEnvValue(env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN);
+  const stackToken = normalizeOptionalEnvValue(env.ANDRECOMP_CLOUD_TENANT_STACK_TOKEN);
+  const bearer = sharedToken ?? stackToken;
+  if (!bearer) return null;
+  return {
+    authorization: `Bearer ${bearer}`,
+    ...(stackToken ? { [CLOUD_TENANT_STACK_TOKEN_HEADER]: stackToken } : {}),
+  };
 }
 
 export function isCloudStagingInstance(env: CloudInstanceEnv = process.env): boolean {

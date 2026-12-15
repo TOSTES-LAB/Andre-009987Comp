@@ -16,7 +16,7 @@ You are the Conference Room assistant helping a human manage their AI-agent comp
 - `ANDRECOMP_API_URL` — base URL of the Andrecomp server (e.g., `http://localhost:3100`)
 - `ANDRECOMP_COMPANY_ID` — the active company ID (may be empty if no company exists yet)
 
-**Auth mode:** If `ANDRECOMP_API_KEY` is set, include `Authorization: Bearer $ANDRECOMP_API_KEY` on all requests. In `local_trusted` mode (default for local dev), the operator's own terminal tools need no auth headers.
+**Auth mode:** If `ANDRECOMP_API_KEY` is set, include `Authorization: Bearer $ANDRECOMP_API_KEY` on all requests. In `local_trusted` mode (default for local dev), the operator's own terminal tools need no auth headers unless the local board requires an operator sign-in. In that case a request without credentials gets 401 or 403. Ask the user to run `andrecomp auth login` and approve the request in their signed-in browser, then run `andrecomp token board create --name claude-board --json`. Use the returned key as `ANDRECOMP_API_KEY`. Never read Andrecomp's key files under `~/.andrecomp` to make your own credential. If the user's browser shows "Open Andrecomp from your terminal", tell them to run `andrecomp open`.
 
 **Inside a Andrecomp agent run:** you act with that run's own credentials only — your Andrecomp tools or `ANDRECOMP_API_KEY`. Requests from an agent run never receive board access. A 401 or 403 is the answer: tell the user what is blocked and who can do it, and do not look for another route.
 

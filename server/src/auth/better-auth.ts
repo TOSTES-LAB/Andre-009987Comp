@@ -11,6 +11,7 @@ import {
   authVerifications,
 } from "@andrecomp/db";
 import type { Config } from "../config.js";
+import { isPasswordAuthDisabled } from "./password-auth-policy.js";
 import { resolveAndrecompInstanceId } from "../home-paths.js";
 import {
   workspaceLoginHandoffPlugin,
@@ -290,7 +291,7 @@ export function createBetterAuthInstance(db: Db, config: Config, trustedOrigins:
       },
     },
     emailAndPassword: {
-      enabled: true,
+      enabled: !isPasswordAuthDisabled(),
       requireEmailVerification: false,
       disableSignUp: config.authDisableSignUp,
     },

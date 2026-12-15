@@ -14,8 +14,11 @@ export const HTTP_LOG_REDACT_PATHS = [
   'req.headers["x-csrf-token"]',
   'req.headers["x-xsrf-token"]',
   'req.headers["x-api-key"]',
+  // The local board page's operator token grants board access.
+  'req.headers["x-andrecomp-local-operator"]',
   // Cloud proxy credentials and signed assertions authorize tenant access.
   'req.headers["x-andrecomp-cloud-tenant-token"]',
+  'req.headers["x-andrecomp-cloud-tenant-stack-token"]',
   'req.headers["x-andrecomp-cloud-session-id"]',
   'req.headers["x-andrecomp-cloud-runtime-identity"]',
   'req.headers["x-andrecomp-cloud-control"]',

@@ -17,6 +17,8 @@ export const DEVICE_STORAGE_KEYS = {
   sharedPollPrefix: "andrecomp:shared-poll:",
   theme: "andrecomp.theme",
   analyticsConsent: "andrecomp.analyticsConsent",
+  // This browser's sign-in to a local board as the operator of this computer.
+  localOperatorToken: "andrecomp.localOperatorToken",
   sidebarWidth: "andrecomp.sidebar.width",
   coordinatorSidebarWidth: "andrecomp.coordinator.sidebar-width",
   panelVisible: "andrecomp:panel-visible",
