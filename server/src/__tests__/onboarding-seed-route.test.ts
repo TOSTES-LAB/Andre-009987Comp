@@ -99,6 +99,7 @@ describeEmbeddedPostgres("POST /api/companies/:companyId/onboarding-seed", () =>
           "TOSTES-LAB/Andre-009987Comp/andrecomp-board",
           "TOSTES-LAB/Andre-009987Comp/andrecomp-converting-plans-to-tasks",
           "TOSTES-LAB/Andre-009987Comp/andrecomp-create-agent",
+          "TOSTES-LAB/Andre-009987Comp/andrecomp-proactive-automation",
           "TOSTES-LAB/Andre-009987Comp/para-memory-files",
         ]),
       },

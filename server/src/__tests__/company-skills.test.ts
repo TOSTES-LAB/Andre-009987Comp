@@ -431,3 +431,20 @@ describe("missing local skill reconciliation", () => {
     expect(missingIds).toEqual(["skill-1"]);
   });
 });
+
+describe("bundled proactive automation skill package", () => {
+  it("imports andrecomp-proactive-automation cleanly as a markdown-only skill", async () => {
+    const skillDir = path.resolve(import.meta.dirname, "../../../skills/andrecomp-proactive-automation");
+    const imported = await readLocalSkillImportFromDirectory(
+      "11111111-1111-1111-1111-111111111111",
+      skillDir,
+      { metadata: { sourceKind: "andrecomp_bundled" } },
+    );
+
+    expect(imported.slug).toBe("andrecomp-proactive-automation");
+    expect(imported.key).toBe("TOSTES-LAB/Andre-009987Comp/andrecomp-proactive-automation");
+    expect(imported.trustLevel).toBe("markdown_only");
+    expect(imported.description).toContain("Introspect a person's Andrecomp usage");
+    expect(imported.fileInventory.map((entry) => entry.path)).toEqual(["SKILL.md"]);
+  });
+});

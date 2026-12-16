@@ -624,6 +624,28 @@ describe("Codex security configuration", () => {
     expect(planningArgs({ ANDRECOMP_RUNNER_NETWORK_ACCESS: "enabled" }).network)
       .toBe("permissions.andrecomp-runner-workspace-read-only.network.enabled=true");
   });
+
+  it("omits the unused workspace-only profile in an external sandbox so many skills stay within launch arg bounds", () => {
+    const skillRoots = Array.from(
+      { length: 40 },
+      (_, index) =>
+        `/home/daytona/.andrecomp/runner/sessions/019f6b9d-e844-4900-a154-b5cdc5da7489/filesystem/context/skills/${index}-${String(index).padStart(12, "a")}`,
+    );
+    const args = createIsolatedCodexAppServerArgs(
+      {
+        ANDRECOMP_RUNNER_EXTERNAL_SANDBOX: "1",
+        ANDRECOMP_RUNNER_NETWORK_ACCESS: "enabled",
+        HOME: "/home/daytona/.andrecomp/codex-home",
+        CODEX_HOME: "/home/daytona/.andrecomp/codex-home",
+      },
+      skillRoots,
+    );
+    expect(args.some((arg) => arg.startsWith("permissions.andrecomp-runner-workspace-only."))).toBe(false);
+    expect(args).toContain('default_permissions="andrecomp-runner-external-sandbox"');
+    expect(args).toContain('permissions.andrecomp-runner-external-sandbox.filesystem={":root"="write"}');
+    expect(args).toContain('permissions.andrecomp-runner-workspace-read-only.filesystem={":root"="read"}');
+    expect(Math.max(...args.map((arg) => arg.length))).toBeLessThanOrEqual(4096);
+  });
 });
 
 it("keeps certificate-trust names in the shell allowlist before sandbox injection", () => {

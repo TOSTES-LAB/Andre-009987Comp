@@ -1259,7 +1259,7 @@ describe("agent skill routes", () => {
     const native = expectedType === "andrecomp_runner";
     if (native) expect(input.adapterConfig).toMatchObject(adapterType === "claude_local" ? { provider: "acpx", acpxAgent: "claude", model: "claude-opus-5-5" } : { provider: "codex" });
     const canonicalKey = skill === "andrecomp" ? "TOSTES-LAB/Andre-009987Comp/andrecomp" : skill;
-    const expected = ["andrecomp", "andrecomp-board", "andrecomp-converting-plans-to-tasks", "andrecomp-create-agent", "para-memory-files", "first-task"]
+    const expected = ["andrecomp", "andrecomp-board", "andrecomp-converting-plans-to-tasks", "andrecomp-create-agent", "andrecomp-proactive-automation", "para-memory-files", "first-task"]
       .filter((name) => !native || name !== "andrecomp")
       .map((name) => ({ key: `TOSTES-LAB/Andre-009987Comp/${name}`, versionId: `TOSTES-LAB/Andre-009987Comp/${name}` === canonicalKey ? versionId : null }));
     const desiredSkills = input.adapterConfig.andrecompSkillSync.desiredSkills.map((entry: string | { key: string; versionId: string | null }) =>
@@ -1288,7 +1288,7 @@ describe("agent skill routes", () => {
     const native = expectedType === "andrecomp_runner";
     if (native) expect(input.adapterConfig).toMatchObject(adapterType === "claude_local" ? { provider: "acpx", acpxAgent: "claude", model: "claude-opus-5-5" } : { provider: "codex" });
     const desiredSkills = input.adapterConfig.andrecompSkillSync.desiredSkills;
-    const expected = ["andrecomp", "andrecomp-board", "andrecomp-converting-plans-to-tasks", "andrecomp-create-agent", "para-memory-files"]
+    const expected = ["andrecomp", "andrecomp-board", "andrecomp-converting-plans-to-tasks", "andrecomp-create-agent", "andrecomp-proactive-automation", "para-memory-files"]
       .filter((name) => !native || name !== "andrecomp")
       .map((name) => `TOSTES-LAB/Andre-009987Comp/${name}`);
     expect(desiredSkills).toEqual(expect.arrayContaining(expected));
@@ -1353,6 +1353,7 @@ describe("agent skill routes", () => {
               "TOSTES-LAB/Andre-009987Comp/andrecomp-board",
               "TOSTES-LAB/Andre-009987Comp/andrecomp-converting-plans-to-tasks",
               "TOSTES-LAB/Andre-009987Comp/andrecomp-create-agent",
+              "TOSTES-LAB/Andre-009987Comp/andrecomp-proactive-automation",
               "TOSTES-LAB/Andre-009987Comp/para-memory-files",
             ]),
           }),
@@ -1407,7 +1408,7 @@ describe("agent skill routes", () => {
     };
     const desired = createInput.adapterConfig.andrecompSkillSync.desiredSkills;
     // "andrecomp" resolves to its canonical key and dedupes with the default.
-    expect(desired).toHaveLength(5);
+    expect(desired).toHaveLength(6);
     expect(desired).toContain("TOSTES-LAB/Andre-009987Comp/andrecomp");
   });
 
