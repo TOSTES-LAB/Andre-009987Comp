@@ -38,6 +38,8 @@ export interface AdapterInfo {
   candidateHarnesses?: Array<{ agent: "antigravity"; model: string }>;
   supportedRunners?: import("@andrecomp/shared").AgentRunner[];
   supportedAdapters?: string[];
+  /** The only harnesses the requested plugin environment keeps warm; others run one turn at a time, whatever lifecycle is saved. */
+  warmAdapters?: string[];
   defaultRunner?: import("@andrecomp/shared").AgentRunner;
   type: string;
   label: string;

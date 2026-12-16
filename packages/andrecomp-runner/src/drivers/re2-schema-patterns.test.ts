@@ -410,6 +410,7 @@ it("enforces ANTIGRAVITY_MCP_TOOL_LIST_BUDGET so large connector catalogs never 
     "andrecomp_call_assigned_tool", "get_identity", "list_people", "get_task",
     "comment_on_task", "list_task_documents", "read_task_document", "write_task_document",
     "save_api_response", "list_assigned_skills", "read_assigned_skill", "read_tool_result",
+    "run_andrecomp_script",
   ].map(name => ({
     name,
     description: `Andrecomp server bridge tool ${name}.`,
@@ -458,6 +459,7 @@ it("enforces ANTIGRAVITY_MCP_TOOL_LIST_BUDGET so large connector catalogs never 
     "create_project",
     "andrecomp_search_assigned_tools",
     "andrecomp_call_assigned_tool",
+    "run_andrecomp_script",
   ]) {
     expect(listedNames.has(required)).toBe(true);
   }

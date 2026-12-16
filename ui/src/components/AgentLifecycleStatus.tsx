@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { agentsApi } from "../api/agents";
-import { queryKeys } from "../lib/queryKeys";
+import { agentLifecycleQueryKey, getInFlightAgentDetailFetch } from "../lib/agent-detail-query";
 import type { Agent, AgentLifecycleState } from "@andrecomp/shared";
 import { Loader2, Pause } from "lucide-react";
 import { Badge } from "./ui/badge";
@@ -35,11 +35,21 @@ export function agentLifecycleRefetchInterval(state?: AgentLifecycleState) {
 }
 
 /** Poll lifecycle fields without refreshing the record used by editable forms. */
-export function useAgentLifecycleStatus(agent?: Agent) {
+export function useAgentLifecycleStatus(agent?: Agent, options?: { initialDataUpdatedAt?: number }) {
+  const queryClient = useQueryClient();
+  const initialDataUpdatedAt = options?.initialDataUpdatedAt;
+  const hasFreshSeed = Boolean(agent && typeof initialDataUpdatedAt === "number" && initialDataUpdatedAt > 0);
   return useQuery({
-    queryKey: [...queryKeys.agents.detail(agent?.id ?? ""), "lifecycle", agent?.companyId],
-    queryFn: () => agentsApi.get(agent!.id, agent!.companyId),
+    queryKey: agentLifecycleQueryKey(agent?.id ?? "", agent?.companyId),
+    queryFn: () => getInFlightAgentDetailFetch(queryClient, agent!) ?? agentsApi.get(agent!.id, agent!.companyId),
     enabled: Boolean(agent),
+    staleTime: query => agentLifecycleRefetchInterval(query.state.data?.lifecycleState ?? agent?.lifecycleState),
+    ...(hasFreshSeed
+      ? {
+          initialData: agent,
+          initialDataUpdatedAt,
+        }
+      : {}),
     select: current => ({ status: current.status, pauseReason: current.pauseReason, pausedAt: current.pausedAt, lifecycleState: current.lifecycleState,
       lifecycleVersion: current.lifecycleVersion, lifecycleError: current.lifecycleError }),
     refetchInterval: query => agentLifecycleRefetchInterval(query.state.data?.lifecycleState ?? agent?.lifecycleState),

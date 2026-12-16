@@ -59,6 +59,9 @@ describe("persisted native execution prompts", () => {
   it("keeps the current prompt valid for new executions", () => {
     const current = savedContext(ANDRECOMP_EXECUTION_PROMPT_REVISION, ANDRECOMP_EXECUTION_PROMPT);
     expect(parseNativeRuntimeContext(current)).toEqual(current);
+    expect(ANDRECOMP_EXECUTION_PROMPT_REVISION).toBe("andrecomp-execution.v9");
+    expect(ANDRECOMP_EXECUTION_PROMPT).toContain("search_skills");
+    expect(ANDRECOMP_EXECUTION_PROMPT).toContain("load_skill");
     expect(ANDRECOMP_EXECUTION_PROMPT).not.toMatch(/\b(?:cases?|workflows?|Mermaid)\b|stateDiagram-v2|(?:create|read|handoff)_case|(?:list|read|create|update)_workflow/i);
   });
 

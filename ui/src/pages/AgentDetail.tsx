@@ -23,7 +23,6 @@ import {
   type AgentPermissionUpdate,
 } from "../api/agents";
 import { builtInAgentsApi, type BuiltInManagedResourceKind } from "../api/builtInAgents";
-import { companySkillsApi } from "../api/companySkills";
 import { heartbeatsApi } from "../api/heartbeats";
 import { runCancellationLabel } from "../lib/run-cancellation-label";
 import { stopFailedNativeRun } from "../lib/native-run-stop";
@@ -39,6 +38,7 @@ import { useDialogActions } from "../context/DialogContext";
 import { useToastActions } from "../context/ToastContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
+import { AGENT_DETAIL_STALE_TIME_MS, agentDetailQueryKey, fetchAgentDetailWithAliases } from "../lib/agent-detail-query";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { AgentSkillsTab } from "./agent-skills/AgentSkillsTab";
 import { AgentConfigForm } from "../components/AgentConfigForm";
@@ -51,6 +51,7 @@ import {
   classifyInstructionFile,
   isSvgInstructionFile,
   preloadMarkdownEditor,
+  type InstructionViewMode,
 } from "./agent-detail/AgentInstructionFileView";
 import { assetsApi } from "../api/assets";
 import { StatusBadge } from "../components/StatusBadge";
@@ -102,6 +103,7 @@ import {
   Eye,
   EyeOff,
   Copy,
+  CodeXml,
   ChevronRight,
   ChevronDown,
   ArrowLeft,
@@ -155,6 +157,15 @@ import { markdownFileName } from "./agent-detail/markdown-file-name";
 import { AgentReportingManager } from "./agent-detail/AgentReportingManager";
 import { AgentChip, AgentMetricTile, AgentPanel, AgentSectionHeading } from "../components/agent-detail/AgentPanels";
 import { AgentHistoryDialog } from "./agent-detail/AgentHistoryDialog";
+import {
+  OVERVIEW_RECENT_TASKS_LIMIT,
+  agentDetailHeartbeatsQueryOptions,
+  agentOverviewCompanySkillsCacheQueryOptions,
+  agentOverviewRecentIssuesQueryOptions,
+  agentOverviewSkillsSnapshotQueryOptions,
+  selectAgentOverviewRecentIssues,
+  selectAgentOverviewSkillNames,
+} from "./agent-detail/overview-queries";
 import { countSince, formatWindowCount } from "./agent-detail/overview-counts";
 import { InlineEditor } from "../components/InlineEditor";
 import {
@@ -270,7 +281,7 @@ function setsEqual<T>(left: Set<T>, right: Set<T>) {
   return true;
 }
 
-function runMetrics(run: HeartbeatRun) {
+export function runMetrics(run: HeartbeatRun) {
   const usage = (run.usageJson ?? null) as Record<string, unknown> | null;
   const result = (run.resultJson ?? null) as Record<string, unknown> | null;
   const usageUnavailable = hasUnavailableProviderAccounting(result);
@@ -282,8 +293,7 @@ function runMetrics(run: HeartbeatRun) {
     "cached_input_tokens",
     "cache_read_input_tokens",
   );
-  const cost =
-    visibleRunCostUsd(usage, result);
+  const cost = visibleRunCostUsd(usage, result);
   const provider = asNonEmptyString(usage?.provider) ?? null;
   const model = asNonEmptyString(usage?.model) ?? null;
   return {
@@ -367,8 +377,7 @@ export function AgentDetail() {
               ? "configuration"
               : activeView;
   const needsOverviewData = activeView === "overview";
-  const needsRunData = activeView === "run-detail";
-  const shouldLoadHeartbeats = needsOverviewData || needsRunData;
+  const shouldLoadHeartbeats = needsOverviewData || activeView === "run-detail";
   const [configDirty, setConfigDirty] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
   const [configSaveVersion, setConfigSaveVersion] = useState(0);
@@ -393,13 +402,14 @@ export function AgentDetail() {
     return confirmAgentConfigNavigation(configDirty);
   }, [activeView, configDirty, configSaving]);
   const agentQuery = useQuery<AgentDetailRecord>({
-    queryKey: [...queryKeys.agents.detail(routeAgentRef), lookupCompanyId ?? null],
-    queryFn: () => agentsApi.get(routeAgentRef, lookupCompanyId),
+    queryKey: agentDetailQueryKey(routeAgentRef, lookupCompanyId),
+    queryFn: () => fetchAgentDetailWithAliases(queryClient, routeAgentRef, lookupCompanyId),
     enabled: canFetchAgent,
+    staleTime: AGENT_DETAIL_STALE_TIME_MS,
   });
   const { data: agent, isLoading, error } = agentQuery;
   const agentView = useQueryView(agentQuery);
-  const lifecycle = useAgentLifecycleStatus(agent);
+  const lifecycle = useAgentLifecycleStatus(agent, { initialDataUpdatedAt: agentQuery.dataUpdatedAt });
   const resolvedCompanyId = agent?.companyId ?? selectedCompanyId;
   const canonicalAgentRef = agent ? agentRouteRef(agent) : routeAgentRef;
   const handleLegacyTabChange = useCallback((next: string) => {
@@ -501,17 +511,21 @@ export function AgentDetail() {
     enabled: Boolean(resolvedAgentId) && needsOverviewData,
   });
 
-  const { data: heartbeats } = useQuery({
-    queryKey: queryKeys.heartbeats(resolvedCompanyId!, agent?.id ?? undefined),
-    queryFn: () => heartbeatsApi.list(resolvedCompanyId!, agent?.id ?? undefined),
-    enabled: !!resolvedCompanyId && !!agent?.id && shouldLoadHeartbeats,
-  });
+  const { data: heartbeats } = useQuery(
+    agentDetailHeartbeatsQueryOptions({
+      companyId: resolvedCompanyId,
+      agentId: agent?.id,
+      enabled: shouldLoadHeartbeats,
+    }),
+  );
 
-  const { data: allIssues } = useQuery({
-    queryKey: [...queryKeys.issues.list(resolvedCompanyId!), "participant-agent", resolvedAgentId ?? "__none__"],
-    queryFn: () => issuesApi.list(resolvedCompanyId!, { participantAgentId: resolvedAgentId! }),
-    enabled: !!resolvedCompanyId && !!resolvedAgentId && needsOverviewData,
-  });
+  const { data: allIssues } = useQuery(
+    agentOverviewRecentIssuesQueryOptions({
+      companyId: resolvedCompanyId,
+      agentId: resolvedAgentId,
+      enabled: needsOverviewData,
+    }),
+  );
 
   const { data: allAgents } = useQuery({
     queryKey: queryKeys.agents.list(resolvedCompanyId!),
@@ -519,20 +533,22 @@ export function AgentDetail() {
     enabled: !!resolvedCompanyId && needsOverviewData,
   });
 
-  const { data: skillSnapshot } = useQuery({
-    queryKey: queryKeys.agents.skills(resolvedAgentId ?? "__none__"),
-    queryFn: () => agentsApi.skills(resolvedAgentId!, resolvedCompanyId ?? undefined),
-    enabled: Boolean(resolvedCompanyId && resolvedAgentId && needsOverviewData),
-  });
+  const { data: skillSnapshot } = useQuery(
+    agentOverviewSkillsSnapshotQueryOptions({
+      companyId: resolvedCompanyId,
+      agentId: resolvedAgentId,
+      enabled: needsOverviewData,
+    }),
+  );
 
-  const { data: overviewCompanySkills } = useQuery({
-    queryKey: queryKeys.companySkills.list(resolvedCompanyId ?? "__none__"),
-    queryFn: () => companySkillsApi.list(resolvedCompanyId!),
-    enabled: Boolean(resolvedCompanyId && needsOverviewData),
-  });
+  const { data: overviewCompanySkills } = useQuery(
+    agentOverviewCompanySkillsCacheQueryOptions({
+      companyId: resolvedCompanyId,
+    }),
+  );
 
   const assignedIssues = useMemo(
-    () => [...(allIssues ?? [])].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
+    () => selectAgentOverviewRecentIssues(allIssues),
     [allIssues],
   );
   const reportsToAgent = (allAgents ?? []).find((a) => a.id === agent?.reportsTo);
@@ -563,10 +579,10 @@ export function AgentDetail() {
     }
   };
   const directReports = (allAgents ?? []).filter((a) => a.reportsTo === agent?.id && a.status !== "terminated");
-  const overviewSkillNames = useMemo(() => {
-    const namesByKey = new Map((overviewCompanySkills ?? []).map((skill) => [skill.key, skill.name]));
-    return (skillSnapshot?.desiredSkills ?? []).map((key) => namesByKey.get(key) ?? key);
-  }, [overviewCompanySkills, skillSnapshot?.desiredSkills]);
+  const overviewSkillNames = useMemo(
+    () => selectAgentOverviewSkillNames(skillSnapshot, overviewCompanySkills),
+    [overviewCompanySkills, skillSnapshot],
+  );
   const mobileLiveRun = useMemo(
     () => (heartbeats ?? []).find((r) => r.status === "running" || r.status === "queued") ?? null,
     [heartbeats],
@@ -1599,7 +1615,7 @@ export function AgentOverview({
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border bg-(--agent-detail-tile)">
-            <TaskSummaryList issues={assignedIssues.slice(0, 5)} />
+            <TaskSummaryList issues={assignedIssues.slice(0, OVERVIEW_RECENT_TASKS_LIMIT)} />
           </div>
         )}
       </section>
@@ -1969,7 +1985,7 @@ export function PromptsTab({
     return typeof configured === "string" && configured.trim().length > 0 ? configured.trim() : "AGENTS.md";
   }, [agent.adapterConfig]);
   const [selectedFile, setSelectedFileState] = useState<string>(initialEntryFile);
-  const [instructionMode, setInstructionMode] = useState<"edit" | "raw">("raw");
+  const [instructionMode, setInstructionMode] = useState<InstructionViewMode>("raw");
   const [showFilePanel, setShowFilePanel] = useState(false);
   const [draft, setDraft] = useState<{ path: string; content: string } | null>(null);
   const draftBaseRevisionRef = useRef<string | null | undefined>(undefined);
@@ -2013,21 +2029,23 @@ export function PromptsTab({
   const markEditorInteracted = useCallback(() => {
     editorInteractedRef.current = true;
   }, []);
-  const setSelectedFile = useCallback((filePath: string) => {
+  const changeInstructionMode = useCallback((mode: InstructionViewMode) => {
     editorInteractedRef.current = false;
+    setInstructionMode(mode);
+  }, []);
+  const setSelectedFile = useCallback((filePath: string, mode: InstructionViewMode = "raw") => {
+    changeInstructionMode(mode);
     draftBaseRevisionRef.current = undefined;
     draftBaseHashRef.current = undefined;
     setCandidateRunId(null);
     setSelectedFileState(filePath);
-  }, []);
+  }, [changeInstructionMode]);
 
   const initialEntryFileRef = useRef(initialEntryFile);
   initialEntryFileRef.current = initialEntryFile;
 
   useEffect(() => {
-    editorInteractedRef.current = false;
     setSelectedFile(initialEntryFileRef.current);
-    setInstructionMode("raw");
     setShowFilePanel(false);
     setDraft(null);
     setReadOnlyCandidateRunId(null);
@@ -2143,12 +2161,11 @@ export function PromptsTab({
     },
     onSuccess: ({ candidate, file, agentId: requestedAgentId }) => {
       if (candidateAgentRef.current !== requestedAgentId) return;
-      setSelectedFile(candidate.entryFile);
+      setSelectedFile(candidate.entryFile, "edit");
       if (file) queryClient.setQueryData(queryKeys.agents.instructionsFile(agent.id, candidate.entryFile), file);
       draftBaseRevisionRef.current = file?.revision?.id ?? null;
       setCandidateRunId(candidate.runId);
       setDraft(candidate.content === null ? null : { path: candidate.entryFile, content: candidate.content });
-      setInstructionMode("edit");
     },
   });
   const resolveCandidate = useMutation({
@@ -2568,7 +2585,6 @@ export function PromptsTab({
     setEditingFileName(false);
     setFileNameError(null);
     setBundleDraft(null);
-    setInstructionMode("raw");
     setSelectedFile(currentEntryFile);
     queryClient.invalidateQueries({ queryKey: queryKeys.agents.instructionsBundle(agent.id) });
   }, [agent.id, currentEntryFile, queryClient, resolveCandidate, saveFile, setSelectedFile]);
@@ -2684,14 +2700,13 @@ export function PromptsTab({
                     let suffix = 2;
                     while (fileOptions.some(path => path.toLowerCase() === candidate.toLowerCase())) candidate = `Untitled-${suffix++}.md`;
                     setPendingFiles([candidate]);
-                    setSelectedFile(candidate);
+                    setSelectedFile(candidate, "edit");
                     draftBaseRevisionRef.current = null;
                     draftBaseHashRef.current = null;
                     setDraft({ path: candidate, content: "" });
                     setFileNameDraft(null);
                     setFileNameError(null);
                     setEditingFileName(true);
-                    setInstructionMode("edit");
                     setShowFilePanel(false);
                   }}
                 >
@@ -2734,7 +2749,6 @@ export function PromptsTab({
               setEditingFileName(false);
               setFileNameError(null);
               setSelectedFile(filePath);
-              setInstructionMode("raw");
               if (!fileOptions.includes(filePath)) setDraft({ path: filePath, content: "" });
               if (isMobile) setShowFilePanel(false);
             }}
@@ -2845,13 +2859,24 @@ export function PromptsTab({
                 disabled={!canEditSelectedFile}
                 onMouseEnter={() => { if (selectedFileKind === "markdown") preloadMarkdownEditor(); }}
                 onFocus={() => { if (selectedFileKind === "markdown") preloadMarkdownEditor(); }}
-                onClick={() => {
-                  editorInteractedRef.current = false;
-                  setInstructionMode(instructionMode === "edit" ? "raw" : "edit");
-                }}
+                onClick={() => changeInstructionMode(instructionMode === "edit" ? "raw" : "edit")}
               >
                 <Pencil className="size-4" />
               </Button>
+              {selectedFileKind === "markdown" && !fileLoading && !fileError && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className={cn("size-8", instructionMode === "source" && "bg-(--agent-detail-tile-chip) text-foreground")}
+                  aria-pressed={instructionMode === "source"}
+                  aria-label={`Edit source for ${selectedOrEntryFile}`}
+                  title="Edit Markdown source"
+                  onClick={() => changeInstructionMode(instructionMode === "source" ? "raw" : "source")}
+                >
+                  <CodeXml className="size-4" />
+                </Button>
+              )}
               {!fileLoading && canEditSelectedFile && (
                 <Button type="button" variant="ghost" size="icon-xs" className="size-8"
                   aria-label="Copy instructions file as markdown" title="Copy as markdown"
@@ -3005,10 +3030,7 @@ export function PromptsTab({
               downloadUrl={agentsApi.downloadInstructionsFile(agent.id, selectedOrEntryFile, companyId)}
               autoFocus={!editingFileName}
               editorSkeleton={<PromptEditorSkeleton />}
-              onEnterEdit={() => {
-                editorInteractedRef.current = false;
-                setInstructionMode("edit");
-              }}
+              onEnterEdit={() => changeInstructionMode("edit")}
               onEditorInteract={() => {
                 editorInteractedRef.current = true;
               }}
@@ -3021,7 +3043,11 @@ export function PromptsTab({
               onTextChange={(next) => {
                 if (draftBaseRevisionRef.current === undefined) draftBaseRevisionRef.current = selectedFileDetail?.revision?.id ?? null;
                 if (draftBaseHashRef.current === undefined) draftBaseHashRef.current = selectedFileDetail?.contentHash ?? null;
-                setDraft({ path: selectedOrEntryFile, content: next });
+                const lineEnding = currentContent.match(/\r\n|\r|\n/)?.[0];
+                const content = instructionMode === "source" && lineEnding === "\r\n"
+                  ? next.replaceAll("\n", "\r\n")
+                  : next;
+                setDraft({ path: selectedOrEntryFile, content });
               }}
               onUploadImage={async (file) => {
                 // A drop can upload before the first click or keystroke. Mark
