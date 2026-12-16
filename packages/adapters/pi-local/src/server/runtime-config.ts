@@ -1,3 +1,4 @@
+import { readProviderSetting } from "@andrecomp/adapter-utils/provider-setting";
 import { isOpenRouterUrl, openRouterAttributionHeaders } from "@andrecomp/adapter-utils/openrouter-attribution";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -108,9 +109,9 @@ function parseProviderConfig(
 export async function preparePiRuntimeConfig(input: {
   env: Record<string, string>;
 }): Promise<PreparedPiRuntimeConfig> {
-  const resolveEnv = (name: string): string | undefined => input.env[name] ?? process.env[name];
+  const { text: providerText, resolveEnv } = await readProviderSetting(input.env, "ANDRECOMP_PI_PROVIDERS");
   const { providers, warning } = parseProviderConfig(
-    input.env.ANDRECOMP_PI_PROVIDERS ?? process.env.ANDRECOMP_PI_PROVIDERS,
+    providerText,
     resolveEnv,
   );
   if (!providers) {

@@ -1,3 +1,4 @@
+import { withoutServerEnvironmentMarker } from "@andrecomp/adapter-utils/remote-command-environment";
 import { FAST_RESPONSE_AGENT_GUIDANCE, fastResponseHistoryBody } from "@andrecomp/shared";
 import { enqueueFastResponse, supersedeFastResponse } from "../services/fast-responses.js";
 import { Router } from "express";
@@ -256,7 +257,7 @@ export function boardChatRoutes(
       stdio: ["pipe", "pipe", "pipe"],
       cwd: "/tmp",
       env: {
-        ...process.env,
+        ...withoutServerEnvironmentMarker(process.env),
         ANDRECOMP_API_URL: apiUrl,
         ANDRECOMP_COMPANY_ID: companyId,
       },

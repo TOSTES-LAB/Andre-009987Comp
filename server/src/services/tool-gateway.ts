@@ -68,7 +68,11 @@ import { mcpAppCallToolResult, recordMcpAppView } from "./mcp-app-views.js";
 import { slackToolsForSession } from "./connectors/slack-catalog.js";
 import { boundRunIssueIdSql } from "./run-task-binding.js";
 import { executeSlackTool } from "./connectors/slack.js";
-import { githubGuestBotConnectionForSession, githubBotToolsForSession } from "./chat-github-tools.js";
+import {
+  GITHUB_DURABLE_PUBLICATION_TOOLS,
+  githubGuestBotConnectionForSession,
+  githubBotToolsForSession,
+} from "./chat-github-tools.js";
 import { githubChatReviewService, type StopSupersededGitHubReviewRun } from "./chat-github-reviews.js";
 import { runIdentityContexts } from "@andrecomp/db";
 import { executeSpekoVoiceTool, spekoToolsForSession } from "./voice/speko-agent-tools.js";
@@ -4199,10 +4203,10 @@ export function createToolGatewayService(
     candidateToolNames?: ReadonlySet<string>,
   ): Promise<ToolGatewayDescriptor[]> {
     signal?.throwIfAborted();
-    if (session.agentId) {
-      await measureRunPhase("connectors.discovery.agent", () => assertAgentInCompany(session.companyId, session.agentId!, session.runId));
-    }
-    const [connectionTools, agentTools] = await Promise.all([
+    const [, connectionTools, agentTools] = await Promise.all([
+      session.agentId
+        ? measureRunPhase("connectors.discovery.agent", () => assertAgentInCompany(session.companyId, session.agentId!, session.runId))
+        : Promise.resolve(),
       connectionToolsForContext(session),
       toolsForAgent(session.companyId, session.agentId, session.runId),
     ]);
@@ -12644,6 +12648,41 @@ export function createToolGatewayService(
       return tools;
     },
 
+    async validateNamedGatewayToken(input: {
+      gatewayId?: string | null;
+      gatewayPublicId?: string | null;
+      bearerToken: string;
+      expectedAssignmentDigest: string;
+      callerHeaders?: Record<string, string | string[] | undefined>;
+      signal?: AbortSignal;
+    }): Promise<boolean> {
+      input.signal?.throwIfAborted();
+      const session = await measureRunPhase("connectors.discovery.auth", async () => {
+        const resolved = await namedGatewaySessionFromBearer({
+          gatewayId: input.gatewayId ?? null,
+          gatewayPublicId: input.gatewayPublicId ?? null,
+          bearerToken: input.bearerToken,
+          protocolMethod: "tools/list",
+          callerHeaders: input.callerHeaders,
+        });
+        await assertGatewayTokenAction(resolved, "tools/list");
+        return resolved;
+      });
+      const expectedDigest = input.expectedAssignmentDigest?.trim();
+      if (!expectedDigest || !input.gatewayPublicId) {
+        return false;
+      }
+      const [gw] = await db
+        .select({ metadata: toolMcpGateways.metadata })
+        .from(toolMcpGateways)
+        .where(and(
+          eq(toolMcpGateways.companyId, session.companyId),
+          eq(toolMcpGateways.gatewayPublicId, input.gatewayPublicId),
+        ))
+        .limit(1);
+      return gw?.metadata?.nativeRuntimeAssignmentDigest === expectedDigest;
+    },
+
     async executeContextForNamedGateway(input: {
       gatewayId?: string | null;
       gatewayPublicId?: string | null;
@@ -14133,7 +14172,7 @@ export function createToolGatewayService(
       if (session.runId && session.issueId && tool.connectionId && tool.risk !== "read" &&
           // This owner has an exact publication receipt/reconciliation protocol.
           !(tool.providerType === "andrecomp_github_chat" &&
-            ["comment", "update_comment", "submit_review"].includes(tool.upstreamToolName ?? ""))) {
+            (GITHUB_DURABLE_PUBLICATION_TOOLS as readonly string[]).includes(tool.upstreamToolName ?? ""))) {
         const unresolved = await unresolvedRecoveryToolInvocation(db, {
           companyId: session.companyId, issueId: session.issueId, runId: session.runId,
           connectionId: tool.connectionId, toolName: tool.name, risk: tool.risk,
@@ -14152,7 +14191,7 @@ export function createToolGatewayService(
         });
         if (replay?.matched) {
           let replayResult: unknown = replay.result;
-          if (tool.providerType === "andrecomp_github_chat" && ["comment", "update_comment", "submit_review"].includes(tool.upstreamToolName ?? "")) {
+          if (tool.providerType === "andrecomp_github_chat" && (GITHUB_DURABLE_PUBLICATION_TOOLS as readonly string[]).includes(tool.upstreamToolName ?? "")) {
             const access = await policyService.decide(policyInputForTool({ session, tool, parameters: effectiveParameters, consumeRateLimit: false }));
             if (!access.allowed && access.decision !== "require_approval")
               throw new ToolGatewayHttpError(policyErrorStatus(access), access.explanation, access.reasonCode);
@@ -14596,7 +14635,8 @@ export function createToolGatewayService(
           : false;
         const gitHubPublicationReplay = recorded.replayed &&
           tool.providerType === "andrecomp_github_chat" &&
-          ["begin_review", "comment", "update_comment", "submit_review"].includes(tool.upstreamToolName ?? "") &&
+          (tool.upstreamToolName === "begin_review" ||
+            (GITHUB_DURABLE_PUBLICATION_TOOLS as readonly string[]).includes(tool.upstreamToolName ?? "")) &&
           recorded.invocation.approvalState === "not_required";
         const gitHubReplayPolicyAllowed = accessDecision.allowed;
         const gitHubReplayBindingMatches =

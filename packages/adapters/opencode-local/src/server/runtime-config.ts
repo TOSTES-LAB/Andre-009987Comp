@@ -1,3 +1,4 @@
+import { readProviderSetting } from "@andrecomp/adapter-utils/provider-setting";
 import { isOpenRouterUrl, openRouterAttributionHeaders } from "@andrecomp/adapter-utils/openrouter-attribution";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -173,9 +174,9 @@ export async function prepareOpenCodeRuntimeConfig(input: {
   // gateway model (e.g. an EU LLM gateway exposing OpenAI-compatible /v1) requires a
   // custom provider with an explicit models map. We accept it as config (not
   // hard-coded) so the gateway URL, key env, and model list stay declarative.
-  const resolveEnv = (name: string): string | undefined => input.env[name] ?? process.env[name];
+  const { text: providerText, resolveEnv } = await readProviderSetting(input.env, "ANDRECOMP_OPENCODE_PROVIDERS");
   const gatewayProviders = parseProviderConfig(
-    input.env.ANDRECOMP_OPENCODE_PROVIDERS ?? process.env.ANDRECOMP_OPENCODE_PROVIDERS,
+    providerText,
     resolveEnv,
     notes,
   );
