@@ -9,6 +9,7 @@ import type {
 import {
   buildPersistentSkillSnapshot,
   ensureAndrecompSkillSymlink,
+  isAndrecompSkillSourceMissing,
   readAndrecompRuntimeSkillEntries,
   readInstalledSkillTargets,
   resolveLegacyAndrecompDesiredSkillNames,
@@ -28,6 +29,22 @@ export function resolveGeminiSkillsHome(config: Record<string, unknown>) {
   const configuredHome = asString(env.HOME);
   const home = configuredHome ? path.resolve(configuredHome) : os.homedir();
   return path.join(home, ".gemini", "skills");
+}
+
+export async function buildGeminiSkillsDir(
+  config: Record<string, unknown>,
+): Promise<string> {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "andrecomp-gemini-skills-"));
+  const target = path.join(tmp, "skills");
+  await fs.mkdir(target, { recursive: true });
+  const availableEntries = await readAndrecompRuntimeSkillEntries(config, __moduleDir);
+  const desiredNames = new Set(resolveLegacyAndrecompDesiredSkillNames(config, availableEntries));
+  for (const entry of availableEntries) {
+    if (!desiredNames.has(entry.key)) continue;
+    if (isAndrecompSkillSourceMissing(entry)) continue;
+    await fs.symlink(entry.source, path.join(target, entry.runtimeName));
+  }
+  return target;
 }
 
 async function buildGeminiSkillSnapshot(config: Record<string, unknown>): Promise<AdapterSkillSnapshot> {

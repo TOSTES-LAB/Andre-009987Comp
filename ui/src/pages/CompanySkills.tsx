@@ -28,7 +28,7 @@ import type {
   CompanySkillUpdateStatus,
   CompanySkillVersionSummary,
 } from "@andrecomp/shared";
-import { companySkillsApi } from "../api/companySkills";
+import { companySkillsApi, isSkillFileLinkError } from "../api/companySkills";
 import { ConnectedAppSkills } from "../components/skills/ConnectedAppSkills";
 import { foldersApi } from "../api/folders";
 import { agentsApi } from "../api/agents";
@@ -2807,6 +2807,7 @@ export function SkillDetailPage({
   selectedPath,
   file,
   fileLoading,
+  fileError,
   viewMode,
   editMode,
   draft,
@@ -2849,6 +2850,7 @@ export function SkillDetailPage({
   selectedPath: string;
   file: CompanySkillFileDetail | null | undefined;
   fileLoading: boolean;
+  fileError?: string | null;
   viewMode: "preview" | "code";
   editMode: boolean;
   draft: string;
@@ -3048,7 +3050,7 @@ export function SkillDetailPage({
           {fileLoading ? (
             <PageSkeleton variant="detail" />
           ) : !file ? (
-            <div className="text-sm text-muted-foreground">Select a file to inspect.</div>
+            <div className="text-sm text-muted-foreground">{fileError ?? "Select a file to inspect."}</div>
           ) : file.encoding === "base64" ? <SkillBinaryFile file={file} /> : editMode && file.editable ? (
             file.markdown ? (
               <MarkdownEditor value={draft} onChange={setDraft} bordered={false} className="min-h-(--sz-520px)" />
@@ -4365,7 +4367,8 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
             : []),
     ]);
   }, [activeDetail, collectionView, isStudioNew, routeSkillToken, setBreadcrumbs, skillFoldersQuery.data, studioForkFromId]);
-  const activeFile = fileQuery.data ?? displayedFile;
+  const isFileRefused = isSkillFileLinkError(fileQuery.error);
+  const activeFile = isFileRefused ? null : fileQuery.data ?? (fileQuery.error ? null : displayedFile);
 
   function routeForSkill(skill: CompanySkillRouteSubject, path?: string | null) {
     return skillRoute(skill, withRouteSkill(installedSkills, skill), path);
@@ -4716,7 +4719,8 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
       let enableFailures = 0;
       for (const agentId of enableTargets) {
         try {
-          await agentsApi.syncSkills(agentId, [{ key: result.skill.key, versionId: null }], "add", selectedCompanyId ?? undefined);
+          const snapshot = await agentsApi.syncSkills(agentId, [{ key: result.skill.key, versionId: null }], "add", selectedCompanyId ?? undefined);
+          queryClient.setQueryData(queryKeys.agents.skills(agentId), snapshot);
           enabledCount += 1;
         } catch {
           enableFailures += 1;
@@ -4725,6 +4729,9 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.list(selectedCompanyId!) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.detail(selectedCompanyId!, result.skill.id) }),
+        ...enableTargets.map((agentId) =>
+          queryClient.invalidateQueries({ queryKey: queryKeys.agents.skills(agentId) }),
+        ),
       ]);
       setInstallDialogState((current) => ({ ...current, open: false, error: null }));
       pushToast({
@@ -5025,8 +5032,10 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
     mutationFn: async (input: { agentId: string; desiredSkills: Array<string | AgentDesiredSkillEntry> }) => {
       return agentsApi.syncSkills(input.agentId, input.desiredSkills, "replace", selectedCompanyId ?? undefined);
     },
-    onSuccess: async () => {
+    onSuccess: async (snapshot, input) => {
+      queryClient.setQueryData(queryKeys.agents.skills(input.agentId), snapshot);
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.agents.skills(input.agentId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.list(selectedCompanyId!) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.detail(selectedCompanyId!, selectedSkillId ?? "") }),
         queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.versions(selectedCompanyId!, selectedSkillId ?? "") }),
@@ -5580,6 +5589,7 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
           selectedPath={selectedPath}
           file={activeFile}
           fileLoading={fileQuery.isLoading && !activeFile}
+          fileError={fileQuery.error ? describeError(fileQuery.error).body : null}
           viewMode={viewMode}
           editMode={editMode}
           draft={draft}

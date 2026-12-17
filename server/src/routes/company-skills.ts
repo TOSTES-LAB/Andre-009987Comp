@@ -15,7 +15,10 @@ import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
 import { once } from "node:events";
 import type { SkillSourceDiscoveryEvent, SkillSourceUpdateDiff } from "@andrecomp/shared";
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { activityLog, companySkills, companySkillMutationReceipts } from "@andrecomp/db";
 import { persistActivity, publishActivity } from "../services/activity-log.js";
 import { projectToolContext } from "../services/project-tool-context.js";
@@ -48,6 +51,7 @@ import {
 } from "@andrecomp/shared";
 import { trackSkillImported } from "@andrecomp/shared/telemetry";
 import { validate } from "../middleware/validate.js";
+import { privateJsonEtag } from "../middleware/private-json-etag.js";
 import {
   accessService,
   companySkillService,
@@ -118,6 +122,103 @@ type SkillPolicyResourceInput =
   | SkillPolicyEvaluationResource
   | Promise<SkillPolicyEvaluationResource>
   | (() => SkillPolicyEvaluationResource | Promise<SkillPolicyEvaluationResource>);
+
+const bundledAutocompleteSkillKeysCache = new Map<string, string[]>();
+const bundledAutocompleteSkillKeysInFlight = new Map<string, Promise<string[]>>();
+
+async function readExpectedBundledSkillKeys(): Promise<string[]> {
+  const cacheKey = process.cwd();
+  const cached = bundledAutocompleteSkillKeysCache.get(cacheKey);
+  if (cached) return cached;
+  const inFlight = bundledAutocompleteSkillKeysInFlight.get(cacheKey);
+  if (inFlight) return inFlight;
+
+  const promise = (async () => {
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+    const roots = [
+      path.resolve(moduleDir, "../../skills"),
+      path.resolve(process.cwd(), "skills"),
+      path.resolve(moduleDir, "../../../skills"),
+    ];
+    let hadTransientError = false;
+    for (const root of roots) {
+      let entries;
+      try {
+        entries = await fs.readdir(root, { withFileTypes: true });
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") hadTransientError = true;
+        continue;
+      }
+      const keys: string[] = [];
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        try {
+          await fs.access(path.join(root, entry.name, "SKILL.md"));
+          keys.push(`TOSTES-LAB/Andre-009987Comp/${entry.name.toLowerCase()}`);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException | null)?.code;
+          if (code !== "ENOENT" && code !== "ENOTDIR") hadTransientError = true;
+        }
+      }
+      if (keys.length > 0) {
+        keys.push("TOSTES-LAB/Andre-009987Comp/first-task");
+        if (!hadTransientError) {
+          bundledAutocompleteSkillKeysCache.set(cacheKey, keys);
+        }
+        return keys;
+      }
+    }
+    const fallback = ["TOSTES-LAB/Andre-009987Comp/first-task"];
+    if (!hadTransientError) {
+      bundledAutocompleteSkillKeysCache.set(cacheKey, fallback);
+    }
+    return fallback;
+  })();
+
+  bundledAutocompleteSkillKeysInFlight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (bundledAutocompleteSkillKeysInFlight.get(cacheKey) === promise) {
+      bundledAutocompleteSkillKeysInFlight.delete(cacheKey);
+    }
+  }
+}
+
+export const SKILL_AUTOCOMPLETE_DESCRIPTION_MAX_CHARS = 120;
+export const SKILL_AUTOCOMPLETE_DESCRIPTION_SQL_PREFIX_CHARS = 360;
+
+export function formatSkillAutocompleteDescription(
+  raw: string | null,
+  options?: { boundedPrefix?: boolean },
+): { preview: string | null; needsFullFallback: boolean } {
+  if (raw == null) {
+    return { preview: null, needsFullFallback: false };
+  }
+  const boundedPrefix = options?.boundedPrefix ?? false;
+  const rawChars = Array.from(raw);
+  const hitSqlPrefixCap = boundedPrefix && rawChars.length > SKILL_AUTOCOMPLETE_DESCRIPTION_SQL_PREFIX_CHARS;
+  const candidate = hitSqlPrefixCap
+    ? rawChars.slice(0, SKILL_AUTOCOMPLETE_DESCRIPTION_SQL_PREFIX_CHARS).join("")
+    : raw;
+  const collapsed = candidate.replace(/\s+/g, " ").trim();
+  const collapsedChars = Array.from(collapsed);
+
+  if (hitSqlPrefixCap && collapsedChars.length <= SKILL_AUTOCOMPLETE_DESCRIPTION_MAX_CHARS) {
+    return { preview: collapsed.length > 0 ? collapsed : null, needsFullFallback: true };
+  }
+  if (collapsedChars.length === 0) {
+    return { preview: null, needsFullFallback: false };
+  }
+  if (collapsedChars.length <= SKILL_AUTOCOMPLETE_DESCRIPTION_MAX_CHARS) {
+    return { preview: collapsed, needsFullFallback: false };
+  }
+  return {
+    preview: `${collapsedChars.slice(0, SKILL_AUTOCOMPLETE_DESCRIPTION_MAX_CHARS - 1).join("").trimEnd()}…`,
+    needsFullFallback: false,
+  };
+}
 
 export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: PluginWorkerManager } = {}) {
   const router = Router();
@@ -570,48 +671,135 @@ export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: Plug
     res.json(catalogSkill);
   });
 
-  router.get("/companies/:companyId/skills", async (req, res) => {
-    const start = performance.now();
-    const companyId = req.params.companyId as string;
-    assertCompanyAccess(req, companyId);
-    const parsedQuery = companySkillListQuerySchema.parse({
-      q: firstQueryString(req.query.q),
-      sort: firstQueryString(req.query.sort),
-      categories: [
-        ...queryStringArray(req.query.category),
-        ...queryStringArray(req.query.categories),
-        ...queryStringArray(req.query["categories[]"]),
-        ...queryStringArray(req.query.tag),
-        ...queryStringArray(req.query.tags),
-        ...queryStringArray(req.query["tags[]"]),
-      ],
-      scope: firstQueryString(req.query.scope),
-      include: [
-        ...queryStringArray(req.query.include),
-        ...queryStringArray(req.query["include[]"]),
-      ],
-      folderId: firstQueryString(req.query.folderId),
-      includeSubtree: optionalQueryBoolean(req.query.includeSubtree),
-    });
-    const { result, refreshDurationMs } = await measureCompanySkillListRefresh(() =>
-      svc.list(companyId, parsedQuery),
-    );
-    if (parsedQuery.q || (parsedQuery.categories?.length ?? 0) > 0 || parsedQuery.folderId || parsedQuery.scope) {
-      emitSkillSearched({
-        companyId,
-        actor: getActorInfo(req),
-        surface: "library",
-        hasQuery: Boolean(parsedQuery.q),
-        hasCategoryFilter: Boolean((parsedQuery.categories?.length ?? 0) > 0 || parsedQuery.folderId || parsedQuery.scope),
-        resultCount: result.length,
+  router.get(
+    "/companies/:companyId/skills",
+    privateJsonEtag({ cacheControl: "private, no-cache", weak: true }),
+    async (req, res) => {
+      const start = performance.now();
+      const companyId = req.params.companyId as string;
+      assertCompanyAccess(req, companyId);
+      const rawView = req.query.view;
+      const view = rawView === undefined ? undefined : firstQueryString(rawView);
+      if (rawView !== undefined && (Array.isArray(rawView) || view !== "autocomplete")) {
+        throw badRequest("Unsupported skills view");
+      }
+      if (view === "autocomplete") {
+        const skillAccess = skillAccessService(db, req.actor);
+        if (!skillAccess.canReadCompany(companyId)) {
+          res.setHeader(
+            "Server-Timing",
+            `andrecomp_skills;dur=${(performance.now() - start).toFixed(1)}, skills_refresh;dur=0.0`,
+          );
+          res.json([]);
+          return;
+        }
+        const visibilityCondition = await skillAccess.condition(companyId);
+        const loadAutocompleteSkills = () =>
+          db
+            .select({
+              id: companySkills.id,
+              key: companySkills.key,
+              name: companySkills.name,
+              slug: companySkills.slug,
+              description: sql<string | null>`left(${companySkills.description}, ${SKILL_AUTOCOMPLETE_DESCRIPTION_SQL_PREFIX_CHARS + 1})`,
+              currentVersionId: companySkills.currentVersionId,
+            })
+            .from(companySkills)
+            .where(and(eq(companySkills.companyId, companyId), visibilityCondition))
+            .orderBy(asc(companySkills.name), asc(companySkills.key));
+        let [rows, expectedBundledKeys] = await Promise.all([
+          loadAutocompleteSkills(),
+          readExpectedBundledSkillKeys(),
+        ]);
+        let refreshDurationMs = 0;
+        const existingBundledWithVersion = new Set(
+          rows.filter((row) => Boolean(row.currentVersionId)).map((row) => row.key),
+        );
+        const needsBundledRefresh =
+          rows.length === 0
+          || expectedBundledKeys.some((key) => !existingBundledWithVersion.has(key));
+        if (needsBundledRefresh) {
+          const refreshStart = performance.now();
+          await svc.refreshInventory(companyId);
+          refreshDurationMs = performance.now() - refreshStart;
+          rows = await loadAutocompleteSkills();
+        }
+        const initialPreviews = rows.map((row) =>
+          formatSkillAutocompleteDescription(row.description, { boundedPrefix: true }),
+        );
+        const fallbackIds = rows
+          .filter((_, index) => initialPreviews[index]!.needsFullFallback)
+          .map((row) => row.id);
+        let fallbackDescriptionsById: Map<string, string | null> | null = null;
+        if (fallbackIds.length > 0) {
+          const fallbackRows = await db
+            .select({
+              id: companySkills.id,
+              description: companySkills.description,
+            })
+            .from(companySkills)
+            .where(and(eq(companySkills.companyId, companyId), inArray(companySkills.id, fallbackIds)));
+          fallbackDescriptionsById = new Map(fallbackRows.map((row) => [row.id, row.description]));
+        }
+        res.setHeader(
+          "Server-Timing",
+          `andrecomp_skills;dur=${(performance.now() - start).toFixed(1)}, skills_refresh;dur=${refreshDurationMs.toFixed(1)}`,
+        );
+        res.json(
+          rows.map(({ id, key, name, slug }, index) => {
+            const description = fallbackDescriptionsById?.has(id)
+              ? formatSkillAutocompleteDescription(fallbackDescriptionsById.get(id) ?? null).preview
+              : initialPreviews[index]!.preview;
+            return {
+              id,
+              key,
+              name,
+              slug,
+              description,
+            };
+          }),
+        );
+        return;
+      }
+      const parsedQuery = companySkillListQuerySchema.parse({
+        q: firstQueryString(req.query.q),
+        sort: firstQueryString(req.query.sort),
+        categories: [
+          ...queryStringArray(req.query.category),
+          ...queryStringArray(req.query.categories),
+          ...queryStringArray(req.query["categories[]"]),
+          ...queryStringArray(req.query.tag),
+          ...queryStringArray(req.query.tags),
+          ...queryStringArray(req.query["tags[]"]),
+        ],
+        scope: firstQueryString(req.query.scope),
+        include: [
+          ...queryStringArray(req.query.include),
+          ...queryStringArray(req.query["include[]"]),
+        ],
+        folderId: firstQueryString(req.query.folderId),
+        includeSubtree: optionalQueryBoolean(req.query.includeSubtree),
       });
-    }
-    res.setHeader(
-      "Server-Timing",
-      `andrecomp_skills;dur=${(performance.now() - start).toFixed(1)}, skills_refresh;dur=${refreshDurationMs.toFixed(1)}`,
-    );
-    res.json(result);
-  });
+      const { result, refreshDurationMs } = await measureCompanySkillListRefresh(() =>
+        svc.list(companyId, parsedQuery),
+      );
+      if (parsedQuery.q || (parsedQuery.categories?.length ?? 0) > 0 || parsedQuery.folderId || parsedQuery.scope) {
+        emitSkillSearched({
+          companyId,
+          actor: getActorInfo(req),
+          surface: "library",
+          hasQuery: Boolean(parsedQuery.q),
+          hasCategoryFilter: Boolean((parsedQuery.categories?.length ?? 0) > 0 || parsedQuery.folderId || parsedQuery.scope),
+          resultCount: result.length,
+        });
+      }
+      res.setHeader(
+        "Server-Timing",
+        `andrecomp_skills;dur=${(performance.now() - start).toFixed(1)}, skills_refresh;dur=${refreshDurationMs.toFixed(1)}`,
+      );
+      res.json(result);
+    },
+  );
 
   router.get("/companies/:companyId/skills/categories", async (req, res) => {
     const companyId = req.params.companyId as string;

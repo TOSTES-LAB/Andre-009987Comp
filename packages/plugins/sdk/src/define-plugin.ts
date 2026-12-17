@@ -1,7 +1,14 @@
 import type { PluginWorkspaceParams, PluginWorkspacePrepareParams, PluginWorkspacePrepareResult, PluginWorkspaceResult } from "./workspace-provider.js";
 import type { PluginEnvironmentTaskParams, PluginEnvironmentTaskResult } from "./environment-tasks.js";
 import type { AgentLifecycleRequest, AgentLifecycleResult } from "@andrecomp/shared";
-import type { AiConnectionRouterRequest, AiConnectionRouterResult } from "@andrecomp/shared";
+import type {
+  AiConnectionRouterRequest,
+  AiConnectionRouterResult,
+  AiProviderCatalogResult,
+  AiProviderRevokeRequest,
+  AiProviderRuntimeRequest,
+  AiProviderRuntimeResult,
+} from "@andrecomp/shared";
 /**
  * `definePlugin` — the top-level helper for authoring a Andrecomp plugin.
  *
@@ -378,6 +385,15 @@ export interface PluginDefinition {
 
   /** Propose a member from host-authorized candidates. Requires ai.connections.route. */
   onRouteAiConnection?(params: AiConnectionRouterRequest): Promise<AiConnectionRouterResult>;
+
+  /** Return current availability and model catalog for this AI provider. Requires ai.providers.provide. */
+  onGetAiProviderCatalog?(): Promise<AiProviderCatalogResult>;
+
+  /** Mint short-lived runtime credentials/endpoint for one authorized execution or setup probe. Requires ai.providers.provide. */
+  onPrepareAiProviderRuntime?(params: AiProviderRuntimeRequest): Promise<AiProviderRuntimeResult>;
+
+  /** Best-effort revoke one active lease or all leases for a connection/grant/agent. Requires ai.providers.provide. */
+  onRevokeAiProviderRuntime?(params: AiProviderRevokeRequest): Promise<void>;
 
   /**
    * Called when Andrecomp needs the current normalized status for one external

@@ -1,3 +1,4 @@
+import { readInstructionsFile } from "@andrecomp/adapter-utils/folder-files";
 import { createProviderStoppedBoundary } from "@andrecomp/adapter-utils/provider-stopped-boundary";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -466,7 +467,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     let instructionsPrefix = "";
     if (instructionsFilePath) {
       try {
-        const instructionsContents = await fs.readFile(instructionsFilePath, "utf8");
+        const instructionsContents = await readInstructionsFile(ctx, instructionsFilePath);
         instructionsPrefix =
           `${instructionsContents}\n\n` +
           `The above agent instructions were loaded from ${instructionsFilePath}. ` +

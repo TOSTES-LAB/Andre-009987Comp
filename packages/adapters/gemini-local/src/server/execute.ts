@@ -1,3 +1,4 @@
+import { readInstructionsFile } from "@andrecomp/adapter-utils/folder-files";
 import { createProviderStoppedBoundary } from "@andrecomp/adapter-utils/provider-stopped-boundary";
 import { createUsageCheckpointLog } from "@andrecomp/adapter-utils/usage-checkpoint";
 import fs from "node:fs/promises";
@@ -72,7 +73,7 @@ import {
   createGeminiAcpExecutor,
   resolveGeminiExecutionEngineForRun,
 } from "./acp.js";
-import { resolveGeminiSkillsHome } from "./skills.js";
+import { buildGeminiSkillsDir, resolveGeminiSkillsHome } from "./skills.js";
 
 const __moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const executeGeminiAcp = createGeminiAcpExecutor();
@@ -191,22 +192,6 @@ async function ensureGeminiSkillsInjected(
       );
     }
   }
-}
-
-async function buildGeminiSkillsDir(
-  config: Record<string, unknown>,
-): Promise<string> {
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "andrecomp-gemini-skills-"));
-  const target = path.join(tmp, "skills");
-  await fs.mkdir(target, { recursive: true });
-  const availableEntries = await readAndrecompRuntimeSkillEntries(config, __moduleDir);
-  const desiredNames = new Set(resolveLegacyAndrecompDesiredSkillNames(config, availableEntries));
-  for (const entry of availableEntries) {
-    if (!desiredNames.has(entry.key)) continue;
-    if (isAndrecompSkillSourceMissing(entry)) continue;
-    await fs.symlink(entry.source, path.join(target, entry.runtimeName));
-  }
-  return target;
 }
 
 export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExecutionResult> {
@@ -519,7 +504,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     let instructionsPrefix = "";
     if (instructionsFilePath) {
       try {
-        const instructionsContents = await fs.readFile(instructionsFilePath, "utf8");
+        const instructionsContents = await readInstructionsFile(ctx, instructionsFilePath);
         instructionsPrefix =
           `${instructionsContents}\n\n` +
           `The above agent instructions were loaded from ${instructionsFilePath}. ` +

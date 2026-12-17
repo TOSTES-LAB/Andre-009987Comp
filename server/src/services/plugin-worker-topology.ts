@@ -48,6 +48,7 @@ export type PluginTopologyManifestInput = Pick<AndrecompPluginManifestV1, "id"> 
       | "apiRoutes"
       | "workspaceProvider"
       | "aiConnectionRouter"
+      | "aiProvider"
       | "ui"
     >
   >;

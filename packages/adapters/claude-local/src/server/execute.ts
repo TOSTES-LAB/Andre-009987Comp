@@ -1,3 +1,4 @@
+import { readInstructionsFile } from "@andrecomp/adapter-utils/folder-files";
 import { isOpenRouterUrl, openRouterClaudeHeaders } from "@andrecomp/shared/openrouter-attribution";
 import { serverEnvironmentForRuns } from "@andrecomp/adapter-utils/host-process-policy";
 import { applyObservabilityEnvironment } from "@andrecomp/adapter-utils/agent-observability";
@@ -523,7 +524,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
   let instructionsPathDirective = "";
   if (instructionsFilePath) {
     try {
-      const instructionsContent = await fs.readFile(instructionsFilePath, "utf-8");
+      const instructionsContent = await readInstructionsFile(ctx, instructionsFilePath);
       instructionsPathDirective =
         `Agent instructions for this run were loaded from ${instructionsFilePath}. ` +
         `Resolve any relative file references from ${instructionsFileDir}. ` +
