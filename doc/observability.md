@@ -167,6 +167,12 @@ for this workload; everything else from
 - **Browser product analytics** (PostHog) on Andrecomp Cloud needs
   `ANDRECOMP_POSTHOG_PROJECT_TOKEN` and `ANDRECOMP_POSTHOG_BROWSER_ENABLED=1`.
   See [Cloud browser product analytics](cloud-browser-analytics.md).
+- **Slow native tool calls.** A native tool call that takes at least
+  `ANDRECOMP_SLOW_TOOL_MS` (default `1000`; `0` turns it off) writes a
+  `slow native tool call` server warning. It never includes tool arguments,
+  results, or errors. Board users can read per-operation tool timing at
+  `GET /api/companies/{companyId}/telemetry/tool-timings`, or run
+  `node scripts/tool-timing-report.mjs --company <id>`.
 
 ## Sentry Error Monitoring
 

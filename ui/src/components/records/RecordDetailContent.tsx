@@ -55,6 +55,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DEVICE_STORAGE_KEYS } from "@/lib/device-storage";
 import { queryKeys } from "@/lib/queryKeys";
 import { Link } from "@/lib/router";
+import { ANALYTICS_WORK_CONTENT_CLASS } from "@/lib/analytics/privacy";
 import { cn } from "@/lib/utils";
 import { RecordDocumentSection, type RecordDocumentDiffRequest } from "./RecordDocumentSection";
 import { RecordHistorySection } from "./RecordHistorySection";
@@ -62,6 +63,7 @@ import { RecordRequirementsSection } from "@/components/coordination/RecordRequi
 import { RecordColumnIcon } from "./RecordPrimitives";
 import { RecordPropertyCell } from "./RecordPropertyCell";
 import { RecordRelationTableSection } from "./RecordRelationTableSection";
+import type { RecordMarkdownImageCandidate } from "./record-markdown-images";
 import {
   buildColumnOptionsIndex,
   getRecordRelationItems,
@@ -307,11 +309,50 @@ export function RecordDetailContent({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(record.title);
   const [diffRequest, setDiffRequest] = useState<RecordDocumentDiffRequest | null>(null);
+  const [relatedImageState, setRelatedImageState] = useState<{
+    recordId: string;
+    byColumn: Record<string, readonly RecordMarkdownImageCandidate[]>;
+  }>(() => ({ recordId: record.id, byColumn: {} }));
 
   useEffect(() => {
     setTitleDraft(record.title);
     setEditingTitle(false);
   }, [record.id, record.title]);
+
+  const handleRelatedImageCandidatesChange = useCallback(
+    (columnId: string, candidates: readonly RecordMarkdownImageCandidate[]) => {
+      setRelatedImageState((prev) => {
+        const baseByColumn = prev.recordId === record.id ? prev.byColumn : {};
+        const existing = baseByColumn[columnId];
+        if (prev.recordId === record.id && existing === candidates) return prev;
+        if (
+          prev.recordId === record.id &&
+          existing &&
+          existing.length === candidates.length &&
+          existing.every(
+            (item, idx) =>
+              item.attachment.assetId === candidates[idx]?.attachment.assetId &&
+              item.contextText === candidates[idx]?.contextText,
+          )
+        ) {
+          return prev;
+        }
+        return {
+          recordId: record.id,
+          byColumn: { ...baseByColumn, [columnId]: candidates },
+        };
+      });
+    },
+    [record.id],
+  );
+
+  const relatedImageCandidates = useMemo(
+    () =>
+      relatedImageState.recordId === record.id
+        ? Object.values(relatedImageState.byColumn).flat()
+        : [],
+    [record.id, relatedImageState],
+  );
 
   const activeColumns = useMemo(
     () =>
@@ -385,7 +426,7 @@ export function RecordDetailContent({
           <MoreHorizontal className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className={ANALYTICS_WORK_CONTENT_CLASS}>
         <DropdownMenuItem onClick={() => onToggleArchive(!isArchived)}>
           {isArchived ? (
             <>
@@ -404,7 +445,7 @@ export function RecordDetailContent({
   ) : null;
 
   return (
-    <div className={cn("space-y-5", mode === "page" && "record-page-layout")}>
+    <div className={cn("space-y-5", mode === "page" && "record-page-layout", ANALYTICS_WORK_CONTENT_CLASS)}>
       {mode === "drawer" ? (
         <div className="flex items-center justify-between gap-2 pr-8">
           <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -596,6 +637,7 @@ export function RecordDetailContent({
                 disabled={pending || !canUpdate}
                 fullBleed={mode === "page"}
                 onLink={onLinkRelation}
+                onRelatedImageCandidatesChange={handleRelatedImageCandidatesChange}
               />
             ))}
           </div>
@@ -609,6 +651,7 @@ export function RecordDetailContent({
           body={record.body}
           document={record.document}
           attachments={record.attachments}
+          relatedImageCandidates={relatedImageCandidates}
           userLabels={userLabels}
           agentLabels={agentLabels}
           mentions={mentions}
@@ -919,6 +962,7 @@ export function RecordDetailDrawer({
         className={cn(
           "w-full gap-0 p-0 sm:max-w-none",
           dragging && "transition-none",
+          ANALYTICS_WORK_CONTENT_CLASS,
         )}
         style={{ width: `${displayedWidth}px`, maxWidth: "100vw" }}
       >

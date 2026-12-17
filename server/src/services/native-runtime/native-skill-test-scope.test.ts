@@ -25,7 +25,7 @@ describe("native Studio test authorization", () => {
     await server.db.update(heartbeatRuns).set({ contextSnapshot: {
       issueId: fixture.issueId, andrecompAgentJwtScope: { kind: "skill_test", issueId: fixture.issueId },
     } }).where(eq(heartbeatRuns.id, fixture.runId));
-    const authority = new AndrecompRunnerToolAuthority(server.db, { ...fixture, workMode });
+    const authority = new AndrecompRunnerToolAuthority(server.db, { ...fixture, workMode, codeModeEnabled: true });
     const call = (tool: string, args: unknown = {}) => ({ tool, callId: randomUUID(), arguments: args });
     const before = await fixture.snapshot();
     const wakes = await server.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, fixture.companyId));
@@ -64,6 +64,7 @@ describe("native Studio test authorization", () => {
       expect(names).not.toContain("create_task");
       expect(names).not.toContain("list_agents");
       expect(names).not.toContain("connection_request");
+      expect(names).not.toContain("run_andrecomp_script");
     }
   });
 

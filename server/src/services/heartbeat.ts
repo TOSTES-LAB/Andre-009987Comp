@@ -3841,6 +3841,7 @@ export function heartbeatService(
             issueAssigneeOverrides,
             resolvedConfig,
             managedAiRuntime,
+            codeModeEnabled: context.andrecompCodeModeEnabled === true,
           },
           recovery: runOptions,
           trace: { providerTraceRequested, providerTraceCapture },

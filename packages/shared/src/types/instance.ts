@@ -89,6 +89,8 @@ export interface InstanceExperimentalSettings {
   enableAndrecompNotebook: boolean;
   /** Show and allow the built-in Google Workspace connector while its Google verification is pending. */
   enableGoogleWorkspaceConnector: boolean;
+  /** Show and allow the built-in Dreamdata MCP connector while Dreamdata OAuth allowlist approval is pending. */
+  enableDreamdataConnector: boolean;
   /** Show and allow the self-managed Google Workspace Andrecomp Closed Beta connector. */
   enableGoogleWorkspaceSelfManagedConnector: boolean;
   /** Show and allow the AWS connector (minted per-connection AWS credentials). */
@@ -189,6 +191,12 @@ export interface InstanceExperimentalSettings {
    * the decision view tool when enabled.
    */
   enableInteractiveDecisionViews: boolean;
+  /**
+   * Expose the sandboxed `run_andrecomp_script` tool (Code Mode) to Andrecomp
+   * Runner agents so they can compose multiple Andrecomp and connector tool
+   * calls, filter payloads, and reduce results in a single JavaScript step.
+   */
+  enableCodeMode: boolean;
   /**
    * Server-managed cutoff recorded when worktree run execution is enabled in
    * this instance. Client PATCH payloads must not control this value.

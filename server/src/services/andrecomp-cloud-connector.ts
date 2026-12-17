@@ -1,6 +1,6 @@
 import { assertMcpClientMirrorEnvelope } from "./public-mcp/client-mirror-wire.js";
 import { providerRetryAt } from "./provider-retry-after.js";
-import { SLACK_MANAGER_SCOPES, ASANA_CONNECTOR_SCOPES, BUFFER_CONNECTOR_SCOPES, LINKEDIN_CONNECTOR_SCOPES, appDefinitionForDeployment, isAsanaConnectorProfileId, isBufferConnectorProfileId, isLinkedInConnectorProfileId, type AsanaConnectorProfileId, type BufferConnectorProfileId, type LinkedInConnectorProfileId } from "@andrecomp/shared";
+import { SLACK_MANAGER_SCOPES, ASANA_CONNECTOR_SCOPES, BUFFER_CONNECTOR_SCOPES, DREAMDATA_CONNECTOR_SCOPES, LINKEDIN_CONNECTOR_SCOPES, appDefinitionForDeployment, isAsanaConnectorProfileId, isBufferConnectorProfileId, isDreamdataConnectorProfileId, isLinkedInConnectorProfileId, type AsanaConnectorProfileId, type BufferConnectorProfileId, type DreamdataConnectorProfileId, type LinkedInConnectorProfileId } from "@andrecomp/shared";
 import {
   createDecipheriv,
   createHash,
@@ -55,8 +55,8 @@ export { GOOGLE_WORKSPACE_CONNECTOR_PROFILES };
 
 export type AndrecompCloudConnectorEnvironment = "development" | "test" | "staging" | "production";
 export type AndrecompCloudConnectorOperation = "status" | "session" | "oauth-relay-session" | "claim" | "refresh" | "revoke" | "webhook-bind" | "event-lease" | "event-ack" | "github-app" | "slack-events" | "slack-forms" | "photon-receiver" | "mcp-client-mirror" | "mcp-revocation-index" | "mcp-dot-subscription-authority";
-export type AndrecompCloudConnectorProfileId = GoogleWorkspaceConnectorProfileId | GitHubConnectorProfileId | AsanaConnectorProfileId | BufferConnectorProfileId | LinkedInConnectorProfileId | "slack.manager" | "github.bot" | "tailscale.tailnet";
-export type AndrecompCloudConnectorProvider = "google" | "github" | "asana" | "buffer" | "linkedin" | "slack" | "imessage-photon" | "tailscale";
+export type AndrecompCloudConnectorProfileId = GoogleWorkspaceConnectorProfileId | GitHubConnectorProfileId | AsanaConnectorProfileId | BufferConnectorProfileId | DreamdataConnectorProfileId | LinkedInConnectorProfileId | "slack.manager" | "github.bot" | "tailscale.tailnet";
+export type AndrecompCloudConnectorProvider = "google" | "github" | "asana" | "buffer" | "dreamdata" | "linkedin" | "slack" | "imessage-photon" | "tailscale";
 type SealedEnvelopeProvider = AndrecompCloudConnectorProvider | "mcp";
 
 export type AndrecompCloudConnectorConfig = {
@@ -1377,6 +1377,9 @@ function connectorProfileDefinition(profile: AndrecompCloudConnectorProfileId): 
   if (isBufferConnectorProfileId(profile)) {
     return { provider: "buffer", scopes: BUFFER_CONNECTOR_SCOPES };
   }
+  if (isDreamdataConnectorProfileId(profile)) {
+    return { provider: "dreamdata", scopes: DREAMDATA_CONNECTOR_SCOPES };
+  }
   if (isLinkedInConnectorProfileId(profile)) {
     return { provider: "linkedin", scopes: LINKEDIN_CONNECTOR_SCOPES };
   }
@@ -1398,6 +1401,9 @@ function isExpectedProviderAuthorizationUrl(
   if (isBufferConnectorProfileId(profile)) {
     return url.origin === "https://auth.buffer.com" && url.pathname === "/auth";
   }
+  if (isDreamdataConnectorProfileId(profile)) {
+    return url.origin === "https://authenticate.dreamdata.io" && url.pathname === "/oauth/2.1/authorize";
+  }
   if (isLinkedInConnectorProfileId(profile)) {
     return url.origin === "https://www.linkedin.com" && url.pathname === "/oauth/v2/authorization";
   }
@@ -1408,7 +1414,7 @@ function isExpectedProviderAuthorizationUrl(
 }
 
 function isAndrecompCloudConnectorProfileId(value: string): value is AndrecompCloudConnectorProfileId {
-  return value === "tailscale.tailnet" || value === "slack.manager" || isGoogleWorkspaceConnectorProfileId(value) || isGitHubConnectorProfileId(value) || isAsanaConnectorProfileId(value) || isBufferConnectorProfileId(value) || isLinkedInConnectorProfileId(value);
+  return value === "tailscale.tailnet" || value === "slack.manager" || isGoogleWorkspaceConnectorProfileId(value) || isGitHubConnectorProfileId(value) || isAsanaConnectorProfileId(value) || isBufferConnectorProfileId(value) || isDreamdataConnectorProfileId(value) || isLinkedInConnectorProfileId(value);
 }
 
 async function sha256Base64Url(value: string): Promise<string> {

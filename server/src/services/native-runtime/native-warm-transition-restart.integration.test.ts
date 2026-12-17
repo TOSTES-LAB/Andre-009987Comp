@@ -116,6 +116,7 @@ vi.mock("../../realtime/runner-prp-ws.js", () => ({
   registerRunnerPrpAuthority: seam.register,
 }));
 vi.mock("./andrecomp-runner-tool-authority.js", () => ({
+  nativeToolTelemetryOperation: () => "other",
   AndrecompRunnerToolAuthority: class {
     definitions() {
       return Promise.resolve([]);
