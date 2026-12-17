@@ -15,6 +15,7 @@ export const DEVICE_STORAGE_KEYS = {
   chunkLoadReloadAt: "andrecomp:chunk-load-reload-at",
   chunkLoadReloadAttempts: "andrecomp:chunk-load-reload-attempts",
   sharedPollPrefix: "andrecomp:shared-poll:",
+  uiRefresh: "andrecomp.ui-refresh",
   theme: "andrecomp.theme",
   analyticsConsent: "andrecomp.analyticsConsent",
   // This browser's sign-in to a local board as the operator of this computer.

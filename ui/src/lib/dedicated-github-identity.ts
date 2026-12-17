@@ -1,7 +1,7 @@
-import type { ConnectionGrant, ToolConnection } from "@andrecomp/shared";
+import type { ConnectionGrant, ToolConnection, ToolConnectionPermissionsView } from "@andrecomp/shared";
 
 export interface GitHubIdentityRow {
-  connection: ToolConnection;
+  connection: ToolConnection | ToolConnectionPermissionsView;
   grant: ConnectionGrant;
   dedicatedAgentIds: string[];
 }
