@@ -66,6 +66,7 @@ const legacyMcpFoldTargets = {
   andrecompAskUserQuestions: "eval:ix-questions-01",
   andrecompRequestConfirmation: "eval:ix-confirmation-plan-01",
   andrecompRequestCheckboxConfirmation: "eval:ix-checkbox-01",
+  andrecompRequestDecisionView: "eval:ix-checkbox-01",
   andrecompUpsertIssueDocument: "eval:dp-plan-doc-01",
   andrecompRestoreIssueDocumentRevision: "eval:dp-base-revision-01",
   andrecompLinkIssueApproval: "eval:ap-board-approval-01",
@@ -247,7 +248,7 @@ export async function buildMcpInventory(repoRoot) {
 
 export function validateInventories(inventories) {
   const errors = [];
-  const expectedCounts = { capabilities: 162, evaluations: 103, legacyMcpAliases: 42 };
+  const expectedCounts = { capabilities: 162, evaluations: 103, legacyMcpAliases: 43 };
   const normativeNames = ["capabilities", "evaluations"];
   const normativeRows = new Map();
   const globalNormativeIds = new Set();

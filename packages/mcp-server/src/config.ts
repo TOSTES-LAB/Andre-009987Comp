@@ -4,6 +4,13 @@ export interface AndrecompMcpConfig {
   companyId: string | null;
   agentId: string | null;
   runId: string | null;
+  enableInteractiveDecisionViews?: boolean;
+}
+
+function parseBoolEnv(value: string | undefined): boolean {
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
 }
 
 function nonEmpty(value: string | undefined): string | null {
@@ -35,5 +42,6 @@ export function readConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Andreco
     companyId: nonEmpty(env.ANDRECOMP_COMPANY_ID),
     agentId: nonEmpty(env.ANDRECOMP_AGENT_ID),
     runId: nonEmpty(env.ANDRECOMP_RUN_ID),
+    enableInteractiveDecisionViews: parseBoolEnv(env.ANDRECOMP_ENABLE_INTERACTIVE_DECISION_VIEWS),
   };
 }

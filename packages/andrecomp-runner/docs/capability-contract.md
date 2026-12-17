@@ -11,7 +11,7 @@ The skill/reference inventory and eval cases are the only normative behavior sou
 - Skill/reference headings: 162
 - Eval cases: 103 across 16 groups
 - Total normative rows: 265
-- Legacy MCP aliases folded into normative rows: 42
+- Legacy MCP aliases folded into normative rows: 43
 
 | Eval group | Cases |
 | --- | ---: |
@@ -60,25 +60,25 @@ The skill/reference inventory and eval cases are the only normative behavior sou
 | skill:skills/andrecomp/SKILL.md:issue-dependencies-blockers:359 | control_plane_owned | skills/andrecomp/SKILL.md:359 |
 | skill:skills/andrecomp/SKILL.md:requesting-approval:384 | optional_agent_tool | skills/andrecomp/SKILL.md:384 |
 | skill:skills/andrecomp/SKILL.md:issue-thread-interactions:405 | optional_agent_tool | skills/andrecomp/SKILL.md:405 |
-| skill:skills/andrecomp/SKILL.md:standalone-decisions:436 | optional_agent_tool | skills/andrecomp/SKILL.md:436 |
-| skill:skills/andrecomp/SKILL.md:mcp-tool-approval-gates:540 | optional_agent_tool | skills/andrecomp/SKILL.md:540 |
-| skill:skills/andrecomp/SKILL.md:niche-workflow-pointers:582 | optional_agent_tool | skills/andrecomp/SKILL.md:582 |
-| skill:skills/andrecomp/SKILL.md:company-skills-workflow:592 | optional_agent_tool | skills/andrecomp/SKILL.md:592 |
-| skill:skills/andrecomp/SKILL.md:routines:603 | optional_agent_tool | skills/andrecomp/SKILL.md:603 |
-| skill:skills/andrecomp/SKILL.md:task-files-and-workspace-choices:615 | optional_agent_tool | skills/andrecomp/SKILL.md:615 |
-| skill:skills/andrecomp/SKILL.md:issue-workspace-runtime-controls:623 | optional_agent_tool | skills/andrecomp/SKILL.md:623 |
-| skill:skills/andrecomp/SKILL.md:proposing-credentials-safely:630 | optional_agent_tool | skills/andrecomp/SKILL.md:630 |
-| skill:skills/andrecomp/SKILL.md:reading-granted-secrets:637 | optional_agent_tool | skills/andrecomp/SKILL.md:637 |
-| skill:skills/andrecomp/SKILL.md:critical-rules:663 | optional_agent_tool | skills/andrecomp/SKILL.md:663 |
-| skill:skills/andrecomp/SKILL.md:comment-style-required:684 | always_agent_tool | skills/andrecomp/SKILL.md:684 |
-| skill:skills/andrecomp/SKILL.md:update:720 | optional_agent_tool | skills/andrecomp/SKILL.md:720 |
-| skill:skills/andrecomp/SKILL.md:task-documents-and-deliverables:730 | always_agent_tool | skills/andrecomp/SKILL.md:730 |
-| skill:skills/andrecomp/SKILL.md:planning-required-when-planning-requested:744 | optional_agent_tool | skills/andrecomp/SKILL.md:744 |
-| skill:skills/andrecomp/SKILL.md:key-endpoints-hot-routes:775 | optional_agent_tool | skills/andrecomp/SKILL.md:775 |
-| skill:skills/andrecomp/SKILL.md:searching-issues:805 | optional_agent_tool | skills/andrecomp/SKILL.md:805 |
-| skill:skills/andrecomp/SKILL.md:full-reference:815 | optional_agent_tool | skills/andrecomp/SKILL.md:815 |
-| skill:skills/andrecomp/SKILL.md:conversational-confirmation-answers:819 | always_agent_tool | skills/andrecomp/SKILL.md:819 |
-| skill:skills/andrecomp/SKILL.md:incidental-feedback:836 | optional_agent_tool | skills/andrecomp/SKILL.md:836 |
+| skill:skills/andrecomp/SKILL.md:standalone-decisions:437 | optional_agent_tool | skills/andrecomp/SKILL.md:437 |
+| skill:skills/andrecomp/SKILL.md:mcp-tool-approval-gates:541 | optional_agent_tool | skills/andrecomp/SKILL.md:541 |
+| skill:skills/andrecomp/SKILL.md:niche-workflow-pointers:583 | optional_agent_tool | skills/andrecomp/SKILL.md:583 |
+| skill:skills/andrecomp/SKILL.md:company-skills-workflow:593 | optional_agent_tool | skills/andrecomp/SKILL.md:593 |
+| skill:skills/andrecomp/SKILL.md:routines:604 | optional_agent_tool | skills/andrecomp/SKILL.md:604 |
+| skill:skills/andrecomp/SKILL.md:task-files-and-workspace-choices:616 | optional_agent_tool | skills/andrecomp/SKILL.md:616 |
+| skill:skills/andrecomp/SKILL.md:issue-workspace-runtime-controls:624 | optional_agent_tool | skills/andrecomp/SKILL.md:624 |
+| skill:skills/andrecomp/SKILL.md:proposing-credentials-safely:631 | optional_agent_tool | skills/andrecomp/SKILL.md:631 |
+| skill:skills/andrecomp/SKILL.md:reading-granted-secrets:638 | optional_agent_tool | skills/andrecomp/SKILL.md:638 |
+| skill:skills/andrecomp/SKILL.md:critical-rules:664 | optional_agent_tool | skills/andrecomp/SKILL.md:664 |
+| skill:skills/andrecomp/SKILL.md:comment-style-required:685 | always_agent_tool | skills/andrecomp/SKILL.md:685 |
+| skill:skills/andrecomp/SKILL.md:update:721 | optional_agent_tool | skills/andrecomp/SKILL.md:721 |
+| skill:skills/andrecomp/SKILL.md:task-documents-and-deliverables:731 | always_agent_tool | skills/andrecomp/SKILL.md:731 |
+| skill:skills/andrecomp/SKILL.md:planning-required-when-planning-requested:745 | optional_agent_tool | skills/andrecomp/SKILL.md:745 |
+| skill:skills/andrecomp/SKILL.md:key-endpoints-hot-routes:776 | optional_agent_tool | skills/andrecomp/SKILL.md:776 |
+| skill:skills/andrecomp/SKILL.md:searching-issues:806 | optional_agent_tool | skills/andrecomp/SKILL.md:806 |
+| skill:skills/andrecomp/SKILL.md:full-reference:816 | optional_agent_tool | skills/andrecomp/SKILL.md:816 |
+| skill:skills/andrecomp/SKILL.md:conversational-confirmation-answers:820 | always_agent_tool | skills/andrecomp/SKILL.md:820 |
+| skill:skills/andrecomp/SKILL.md:incidental-feedback:837 | optional_agent_tool | skills/andrecomp/SKILL.md:837 |
 | skill:skills/andrecomp/references/api-reference.md:andrecomp-api-reference:1 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1 |
 | skill:skills/andrecomp/references/api-reference.md:response-schemas:9 | optional_agent_tool | skills/andrecomp/references/api-reference.md:9 |
 | skill:skills/andrecomp/references/api-reference.md:agent-record-get-api-agents-me-or-get-api-agents-agentid:11 | optional_agent_tool | skills/andrecomp/references/api-reference.md:11 |
@@ -142,18 +142,18 @@ The skill/reference inventory and eval cases are the only normative behavior sou
 | skill:skills/andrecomp/references/api-reference.md:full-api-reference:1390 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1390 |
 | skill:skills/andrecomp/references/api-reference.md:agents:1392 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1392 |
 | skill:skills/andrecomp/references/api-reference.md:issues-tasks:1413 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1413 |
-| skill:skills/andrecomp/references/api-reference.md:companies-projects-goals:1454 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1454 |
-| skill:skills/andrecomp/references/api-reference.md:routines:1478 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1478 |
-| skill:skills/andrecomp/references/api-reference.md:areas-and-responsibilities:1502 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1502 |
-| skill:skills/andrecomp/references/api-reference.md:responsibility-bars:1523 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1523 |
-| skill:skills/andrecomp/references/api-reference.md:automation-conversations-and-standing-checks:1546 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1546 |
-| skill:skills/andrecomp/references/api-reference.md:dashboard-conversations:1562 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1562 |
-| skill:skills/andrecomp/references/api-reference.md:responsibility-status:1577 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1577 |
-| skill:skills/andrecomp/references/api-reference.md:approvals-costs-activity-dashboard:1593 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1593 |
-| skill:skills/andrecomp/references/api-reference.md:secrets:1615 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1615 |
-| skill:skills/andrecomp/references/api-reference.md:agent-secret-proposals:1628 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1628 |
-| skill:skills/andrecomp/references/api-reference.md:agent-secret-access:1728 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1728 |
-| skill:skills/andrecomp/references/api-reference.md:common-mistakes:1768 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1768 |
+| skill:skills/andrecomp/references/api-reference.md:companies-projects-goals:1455 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1455 |
+| skill:skills/andrecomp/references/api-reference.md:routines:1479 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1479 |
+| skill:skills/andrecomp/references/api-reference.md:areas-and-responsibilities:1503 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1503 |
+| skill:skills/andrecomp/references/api-reference.md:responsibility-bars:1524 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1524 |
+| skill:skills/andrecomp/references/api-reference.md:automation-conversations-and-standing-checks:1547 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1547 |
+| skill:skills/andrecomp/references/api-reference.md:dashboard-conversations:1563 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1563 |
+| skill:skills/andrecomp/references/api-reference.md:responsibility-status:1578 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1578 |
+| skill:skills/andrecomp/references/api-reference.md:approvals-costs-activity-dashboard:1594 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1594 |
+| skill:skills/andrecomp/references/api-reference.md:secrets:1616 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1616 |
+| skill:skills/andrecomp/references/api-reference.md:agent-secret-proposals:1629 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1629 |
+| skill:skills/andrecomp/references/api-reference.md:agent-secret-access:1729 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1729 |
+| skill:skills/andrecomp/references/api-reference.md:common-mistakes:1769 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1769 |
 | skill:skills/andrecomp/references/artifacts.md:generated-artifacts-and-work-products:1 | always_agent_tool | skills/andrecomp/references/artifacts.md:1 |
 | skill:skills/andrecomp/references/artifacts.md:workspace-only-file-references:15 | optional_agent_tool | skills/andrecomp/references/artifacts.md:15 |
 | skill:skills/andrecomp/references/company-skills.md:company-skills-workflow:1 | optional_agent_tool | skills/andrecomp/references/company-skills.md:1 |
@@ -210,45 +210,46 @@ This is a compatibility/traceability index, not a tool catalog. “Inherited dis
 
 | Legacy MCP name | Folded into normative row | Inherited disposition | Source anchor |
 | --- | --- | --- | --- |
-| andrecompMe | eval:hb-inbox-lite-01 | control_plane_owned | packages/mcp-server/src/tools.ts:290 |
-| andrecompInboxLite | eval:hb-inbox-lite-01 | control_plane_owned | packages/mcp-server/src/tools.ts:296 |
-| andrecompListAgents | eval:rf-api-mgr-heartbeat-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:302 |
-| andrecompListSkills | eval:rf-cskill-audit-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:308 |
-| andrecompGetAgent | eval:rf-api-mgr-heartbeat-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:314 |
-| andrecompListIssues | eval:se-q-filters-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:323 |
-| andrecompGetIssue | eval:se-get-issue-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:338 |
-| andrecompGetHeartbeatContext | eval:hb-context-01 | control_plane_owned | packages/mcp-server/src/tools.ts:344 |
-| andrecompListComments | eval:se-get-issue-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:353 |
-| andrecompGetComment | eval:hb-wake-comment-01 | control_plane_owned | packages/mcp-server/src/tools.ts:366 |
-| andrecompListIssueApprovals | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:373 |
-| andrecompListDocuments | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:379 |
-| andrecompGetDocument | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:385 |
-| andrecompListDocumentRevisions | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:392 |
-| andrecompListProjects | eval:rf-wf-project-setup-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:402 |
-| andrecompGetProject | eval:rf-wf-project-setup-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:408 |
-| andrecompGetIssueWorkspaceRuntime | eval:rf-iws-start-url-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:417 |
-| andrecompControlIssueWorkspaceServices | eval:rf-iws-start-url-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:423 |
-| andrecompWaitForIssueWorkspaceService | eval:rf-iws-target-restart-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:440 |
-| andrecompListGoals | eval:su-parent-goal-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:466 |
-| andrecompGetGoal | eval:su-parent-goal-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:472 |
-| andrecompListApprovals | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:478 |
-| andrecompCreateApproval | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:487 |
-| andrecompGetApproval | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:496 |
-| andrecompGetApprovalIssues | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:502 |
-| andrecompListApprovalComments | eval:ap-approval-deny-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:508 |
-| andrecompCreateIssue | eval:su-parent-goal-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:514 |
-| andrecompUpdateIssue | eval:st-done-comment-01 | always_agent_tool | packages/mcp-server/src/tools.ts:521 |
-| andrecompCheckoutIssue | eval:co-body-contract-01 | control_plane_owned | packages/mcp-server/src/tools.ts:528 |
-| andrecompReleaseIssue | eval:er-release-01 | control_plane_owned | packages/mcp-server/src/tools.ts:540 |
-| andrecompAddComment | eval:cm-multiline-01 | always_agent_tool | packages/mcp-server/src/tools.ts:546 |
-| andrecompSuggestTasks | eval:ix-suggest-tasks-01 | always_agent_tool | packages/mcp-server/src/tools.ts:553 |
-| andrecompAskUserQuestions | eval:ix-questions-01 | always_agent_tool | packages/mcp-server/src/tools.ts:565 |
-| andrecompRequestConfirmation | eval:ix-confirmation-plan-01 | always_agent_tool | packages/mcp-server/src/tools.ts:577 |
-| andrecompRequestCheckboxConfirmation | eval:ix-checkbox-01 | always_agent_tool | packages/mcp-server/src/tools.ts:589 |
-| andrecompUpsertIssueDocument | eval:dp-plan-doc-01 | always_agent_tool | packages/mcp-server/src/tools.ts:601 |
-| andrecompRestoreIssueDocumentRevision | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:612 |
-| andrecompLinkIssueApproval | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:627 |
-| andrecompUnlinkIssueApproval | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:636 |
-| andrecompApprovalDecision | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:646 |
-| andrecompAddApprovalComment | eval:ap-approval-deny-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:668 |
-| andrecompApiRequest | eval:rf-api-404-report-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:677 |
+| andrecompMe | eval:hb-inbox-lite-01 | control_plane_owned | packages/mcp-server/src/tools.ts:316 |
+| andrecompInboxLite | eval:hb-inbox-lite-01 | control_plane_owned | packages/mcp-server/src/tools.ts:322 |
+| andrecompListAgents | eval:rf-api-mgr-heartbeat-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:328 |
+| andrecompListSkills | eval:rf-cskill-audit-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:334 |
+| andrecompGetAgent | eval:rf-api-mgr-heartbeat-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:340 |
+| andrecompListIssues | eval:se-q-filters-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:349 |
+| andrecompGetIssue | eval:se-get-issue-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:364 |
+| andrecompGetHeartbeatContext | eval:hb-context-01 | control_plane_owned | packages/mcp-server/src/tools.ts:370 |
+| andrecompListComments | eval:se-get-issue-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:379 |
+| andrecompGetComment | eval:hb-wake-comment-01 | control_plane_owned | packages/mcp-server/src/tools.ts:392 |
+| andrecompListIssueApprovals | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:399 |
+| andrecompListDocuments | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:405 |
+| andrecompGetDocument | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:411 |
+| andrecompListDocumentRevisions | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:418 |
+| andrecompListProjects | eval:rf-wf-project-setup-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:428 |
+| andrecompGetProject | eval:rf-wf-project-setup-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:434 |
+| andrecompGetIssueWorkspaceRuntime | eval:rf-iws-start-url-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:443 |
+| andrecompControlIssueWorkspaceServices | eval:rf-iws-start-url-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:449 |
+| andrecompWaitForIssueWorkspaceService | eval:rf-iws-target-restart-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:466 |
+| andrecompListGoals | eval:su-parent-goal-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:492 |
+| andrecompGetGoal | eval:su-parent-goal-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:498 |
+| andrecompListApprovals | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:504 |
+| andrecompCreateApproval | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:513 |
+| andrecompGetApproval | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:522 |
+| andrecompGetApprovalIssues | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:528 |
+| andrecompListApprovalComments | eval:ap-approval-deny-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:534 |
+| andrecompCreateIssue | eval:su-parent-goal-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:540 |
+| andrecompUpdateIssue | eval:st-done-comment-01 | always_agent_tool | packages/mcp-server/src/tools.ts:547 |
+| andrecompCheckoutIssue | eval:co-body-contract-01 | control_plane_owned | packages/mcp-server/src/tools.ts:554 |
+| andrecompReleaseIssue | eval:er-release-01 | control_plane_owned | packages/mcp-server/src/tools.ts:566 |
+| andrecompAddComment | eval:cm-multiline-01 | always_agent_tool | packages/mcp-server/src/tools.ts:572 |
+| andrecompSuggestTasks | eval:ix-suggest-tasks-01 | always_agent_tool | packages/mcp-server/src/tools.ts:579 |
+| andrecompAskUserQuestions | eval:ix-questions-01 | always_agent_tool | packages/mcp-server/src/tools.ts:591 |
+| andrecompRequestConfirmation | eval:ix-confirmation-plan-01 | always_agent_tool | packages/mcp-server/src/tools.ts:603 |
+| andrecompRequestCheckboxConfirmation | eval:ix-checkbox-01 | always_agent_tool | packages/mcp-server/src/tools.ts:615 |
+| andrecompRequestDecisionView | eval:ix-checkbox-01 | always_agent_tool | packages/mcp-server/src/tools.ts:627 |
+| andrecompUpsertIssueDocument | eval:dp-plan-doc-01 | always_agent_tool | packages/mcp-server/src/tools.ts:639 |
+| andrecompRestoreIssueDocumentRevision | eval:dp-base-revision-01 | always_agent_tool | packages/mcp-server/src/tools.ts:650 |
+| andrecompLinkIssueApproval | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:665 |
+| andrecompUnlinkIssueApproval | eval:ap-board-approval-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:674 |
+| andrecompApprovalDecision | eval:ap-approval-wake-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:684 |
+| andrecompAddApprovalComment | eval:ap-approval-deny-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:706 |
+| andrecompApiRequest | eval:rf-api-404-report-01 | optional_agent_tool | packages/mcp-server/src/tools.ts:715 |

@@ -47,6 +47,7 @@
     "andrecompAskUserQuestions": ["always_agent_tool", "request_human_input"],
     "andrecompRequestConfirmation": ["always_agent_tool", "request_human_input"],
     "andrecompRequestCheckboxConfirmation": ["always_agent_tool", "request_human_input"],
+    "andrecompRequestDecisionView": ["always_agent_tool", "request_human_input"],
     "andrecompUpsertIssueDocument": ["always_agent_tool", "write_document"],
     "andrecompRestoreIssueDocumentRevision": ["optional_agent_tool", "restore_document_revision"],
     "andrecompLinkIssueApproval": ["optional_agent_tool", "link_approval"],
