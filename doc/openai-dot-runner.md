@@ -128,7 +128,10 @@ missing discovery document. See [OpenAI's authentication guidance](https://devel
 
 ## Assignment protocol
 
-Events contain mailbox references. Dot drains the inbox after its saved cursor,
+Events contain mailbox references. A successful webhook only records delivery.
+If an assignment still awaits acceptance 45 seconds after delivery, Andrecomp
+sends one reminder with a fresh mailbox cursor for the same assignment.
+Dot drains the inbox after its saved cursor,
 reads the assignment, and explicitly accepts it before executing tools. A
 webhook `2xx` does not mean Dot accepted or started the task. Duplicate or
 out-of-order events must not create another assignment.
@@ -380,7 +383,7 @@ server-side authorization.
 | Agent instructions | `read_agent_instructions`, `update_agent_instructions`, `get_agent_instruction_history`, `restore_agent_instructions` |
 | Skills | `create_skill`, `update_skill`, `list_assigned_skills`, `read_assigned_skill` |
 | Projects | `create_project`, `list_projects`, `list_project_repositories` |
-| Apps and control-plane APIs | `connections_search`, `connection_request`, `search_api`, `call_api`, `hire_agent`; assigned gateway tools are discovered from the actual catalog, or via `andrecomp_search_assigned_tools` / `andrecomp_call_assigned_tool` for large catalogs |
+| Apps and control-plane APIs | `connections_search`, `connection_request`, `search_api`, `call_api`, `hire_agent`; use direct app actions or find additional actions with `andrecomp_search_assigned_tools` and pass `name`, `ref` and `arguments` to `andrecomp_call_assigned_tool` |
 | Workspace and output | `workspace_list`, `workspace_read`, `workspace_write`, `workspace_run`, `register_deliverable` |
 | Task attachments | `list_task_attachments`, `read_task_attachment` when **Read task attachments** is enabled |
 | Bound chat inputs | `list_chat_attachments`, `reuse_chat_attachment`; `read_chat_attachment` and `read_current_wake_comments` require verified server bindings |

@@ -107,6 +107,7 @@ import { captureDirectorySnapshot, directorySnapshotSha256, serializeDirectorySn
 import { agentInstructionWorkingCopies } from "@andrecomp/db";
 import * as noLaunchProofModule from "./native-maintenance-no-launch.js";
 import { requiresExecutionReconciliation } from "@andrecomp/shared";
+import { LocalRuntimeApiListenerClosedError } from "../../runtime-api.js";
 import {
   NativeSessionCleanupQuarantinedError,
   NativeSessionCloseUnrecoverableError,
@@ -125,6 +126,8 @@ import {
   createNativeHarnessBackupStamp,
   verifyNativeHarnessBackupStamp,
 } from "./native-harness-backup-stamp.js";
+import * as liveApps from "./live-assigned-mcp-tools.js";
+import { LIVE_APP_CONTRACT } from "./app-tool-contract.js";
 import { nativeRuntimeContextFixture } from "./runtime-context.test-fixture.js";
 import { prepareIsolatedCodexHome } from "../../vendor/andrecomp-runner/testing.js";
 import {
@@ -392,6 +395,7 @@ vi.mock("./andrecomp-runner-tool-authority.js", () => ({
   nativeToolTelemetryOperation: () => "other",
   AndrecompRunnerToolAuthority: class {
     close() {}
+    async prepareDirectTools() {}
     readonly binding: Record<string, unknown>;
 
     constructor(_db: unknown, binding: Record<string, unknown>) {
@@ -412,7 +416,8 @@ vi.mock("./andrecomp-runner-tool-authority.js", () => ({
   },
 }));
 
-vi.mock("./assigned-mcp-tools.js", () => ({
+vi.mock("./assigned-mcp-tools.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./assigned-mcp-tools.js")>(),
   createAssignedMcpTools: state.createAssignedMcpTools,
   getAssignedMcpGateway: () => ({}),
 }));
@@ -571,6 +576,7 @@ import {
   shouldRestoreNativeHarnessBackupIntoSandbox,
   remoteProviderStateNeverOpened,
   providerSessionReplaceableAfterStateLoss,
+  NATIVE_HARNESS_STATE_MISMATCH,
   restoreRemoteSuspendedRunnerCheckpoint,
 } from "./native-session-executor.js";
 import { onNativeRunnerEvidence } from "./native-runner-evidence-signal.js";
@@ -10936,6 +10942,30 @@ describe("native startup restart detachment", () => {
     await expect(executeAndrecompNativeSession({ db: leaseDb(restarting), execution: restarting, runnerInstanceId: "runner" })).rejects.toBeInstanceOf(NativeControllerDetachedForRestartError);
     expect(state.execute).not.toHaveBeenCalled();
   });
+
+  it("detaches a remote sandbox run for restart when the local runtime API listener closes during shutdown", async () => {
+    const restarting = structuredClone(execution);
+    restarting.binding.runId = "restart-remote-listener-closed";
+    state.localRuntimeApiUrl.mockImplementationOnce(() => {
+      throw new LocalRuntimeApiListenerClosedError();
+    });
+    state.execute.mockReset();
+    await expect(executeAndrecompNativeSession({
+      db: leaseDb(restarting),
+      execution: restarting,
+      runnerInstanceId: "runner",
+      useRunnerd: true,
+      runnerExecutionTarget: {
+        kind: "remote",
+        transport: "sandbox",
+        environmentId: "env-remote-drain",
+        leaseId: "lease-remote-drain",
+        remoteCwd: "/workspace",
+        runner: { execute: vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0, signal: null, timedOut: false, pid: 1, startedAt: new Date().toISOString() })) },
+      } as never,
+    })).rejects.toBeInstanceOf(NativeControllerDetachedForRestartError);
+    expect(state.execute).not.toHaveBeenCalled();
+  });
 });
 
 describe("native terminal-turn accounting", () => {
@@ -14909,6 +14939,52 @@ describe("native warm session supervision", () => {
       expect(state.execute).toHaveBeenCalledTimes(2);
     });
 
+    it.each([true, false])("compares live app revisions before selecting the retained process (changed=%s)", async changed => {
+      vi.stubEnv("ANDRECOMP_RUNNER_STATE_DIR", join(isolatedHome, "sessions"));
+      onTestFinished(() => { vi.unstubAllEnvs(); });
+      const { base } = fixture("live-catalog");
+      const runtimeContext = nativeRuntimeContextFixture();
+      runtimeContext.mcp.assignmentSetId = LIVE_APP_CONTRACT;
+      runtimeContext.aggregateDigest = canonicalNativeRuntimeContextDigest(runtimeContext);
+      const first = {
+        ...base, schema: "andrecomp.native-execution-input.v5", executionMode: "default", planningContext: null,
+        provider: { ...base.provider, approvalPolicy: "never" }, runtimeContext,
+      } as NativeExecutionInput;
+      const next = { ...first, binding: { ...first.binding, runId: "live-catalog-next" } };
+      const shared = { close: vi.fn(async () => undefined) };
+      using factory = vi.spyOn(liveApps, "liveAppsForExecution").mockImplementation(async (_db, execution) => ({
+        catalogDigest: changed ? execution.binding.runId : "stable",
+        reservedDefinitions: [], prepareDirectTools: vi.fn(), close: vi.fn(),
+        definitions: () => [], execute: vi.fn(), has: () => false,
+      }));
+      state.execute.mockReset().mockImplementationOnce(async options => {
+        state.createBackend.mock.calls.at(-1)![1].codexTransportFactory!();
+        const factory = state.createTransport.mock.calls.at(-1)![0];
+        const root = factory.stateDirectory!;
+        const identity = { ...factory.prpIdentity, normalizedSessionId: first.session.normalizedSessionId };
+        await mkdir(join(root, "control-plane"), { recursive: true });
+        await mkdir(join(root, "runner"), { recursive: true });
+        await writeFile(join(root, "control-plane", "control-plane-state.json"), JSON.stringify(durableControlPlaneState(identity)));
+        await writeFile(join(root, "runner", "runner-state.json"), JSON.stringify(durableRunnerState(identity, "ready")));
+        await options.onSession?.(shared);
+        return result;
+      }).mockImplementationOnce(async options => {
+        expect(options.existingSession).toBe(changed ? undefined : shared);
+        expect(shared.close).toHaveBeenCalledTimes(changed ? 1 : 0);
+        return result;
+      });
+      const run = (execution: NativeExecutionInput, db: Db) => executeAndrecompNativeSession({
+        db, execution, runnerInstanceId: "runner", useRunnerd: true, toolRefreshOnResume: true,
+      });
+      await run(first, leaseDb(first));
+      const db = leaseDb(next);
+      await run(next, { ...db, select: (columns?: Record<string, unknown>) => columns?.status && columns?.runnerProfileJson
+        ? { from: () => ({ where: () => ({ limit: () => Promise.resolve([{ status: "succeeded", runnerProfileJson: { nativeExecutionInput: first } }]) }) }) }
+        : db.select(columns as never) } as unknown as Db);
+      expect(factory.mock.calls[1]?.[1].binding.runId).toBe(next.binding.runId);
+      expect(state.execute).toHaveBeenCalledTimes(2);
+    });
+
     it("replaces an older warm process before the first turn with cryptographic identity", async () => {
       const { base } = fixture("identity-key-upgrade");
       const next = { ...base, binding: { ...base.binding, runId: "identity-key-next" } };
@@ -17357,7 +17433,7 @@ describe("native warm session supervision", () => {
         protocolVersion: 1 as const,
         lifecyclePolicy: { mode: "warm" as const, idleTimeoutMs: 20 },
       },
-      runtimeContext: { aggregateDigest: "runtime-context" },
+      runtimeContext: nativeRuntimeContextFixture(),
     } as unknown as NativeExecutionInputV1;
     const lowered = {
       ...base,
@@ -31739,6 +31815,34 @@ it("classifies a startup session.open timeout as a bounded transient startup fai
   ]) {
     expect(nativeSessionFailureSourceCode(new Error(message))).toBe("native_session_interrupted");
   }
+});
+
+it("classifies stopped sandbox container-IP 400 errors as provider_transport_failed rather than native_session_interrupted", () => {
+  const stoppedSandboxError = new Error(
+    "bad request: failed to resolve container IP after 3 attempts: no IP address found. Is the Sandbox started?",
+  );
+  expect(nativeSessionFailureSourceCode(stoppedSandboxError)).toBe("provider_transport_failed");
+  expect(nativeSessionFailureSourceCode(new Error("generic unexpected failure"))).toBe("native_session_interrupted");
+});
+
+it("classifies saved-identity runner_harness_state_mismatch errors permanently while preserving reusable-sandbox resumed retries", () => {
+  for (const message of [
+    "runner_harness_state_mismatch: backup_without_reusable_lease",
+    "native_session_recovery_failed: Error: runner_harness_state_mismatch: backup_without_reusable_lease",
+    "runner_harness_state_mismatch: provider_identity_changed",
+    "runner_harness_state_mismatch: restored_provider_identity_changed",
+  ]) {
+    const code = nativeSessionFailureSourceCode(new Error(message));
+    expect(code).toBe(NATIVE_HARNESS_STATE_MISMATCH);
+    expect(nativeSessionFailureDisposition(1, new Date(), code)).toEqual({
+      phase: "terminal_failure",
+      failureCode: NATIVE_HARNESS_STATE_MISMATCH,
+      nextAttemptAt: null,
+    });
+  }
+  expect(nativeSessionFailureSourceCode(new Error("runner_harness_state_mismatch: resumed_unavailable"))).toBe("native_session_interrupted");
+  expect(nativeSessionFailureSourceCode(new Error("runner_harness_state_mismatch: resumed_not_suspended"))).toBe("native_session_interrupted");
+  expect(nativeSessionFailureSourceCode(new Error("runner_harness_state_mismatch: provider_state_unreadable"))).toBe("native_session_interrupted");
 });
 describe("HTTP Stop during remote runner staging", () => {
   it("does not dispatch after Stop and bounded bootstrap cleanup", async () => {
