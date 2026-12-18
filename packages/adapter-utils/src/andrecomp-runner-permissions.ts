@@ -8,7 +8,7 @@ export type AcpxPermissionMode = "approve-all" | "approve-andrecomp" | "approve-
 export type AndrecompRunnerPermissionMode =
   CodexPermissionMode | OpenCodePermissionMode | AcpxPermissionMode;
 
-export const ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS = 300_000;
+export const ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS = 1_800_000;
 export const ANDRECOMP_RUNNER_IDLE_TIMEOUT_MAX_MS = 86_400_000;
 export const ANDRECOMP_RUNNER_DEFAULT_MODELS = {
   codex: "gpt-6.1-sol",

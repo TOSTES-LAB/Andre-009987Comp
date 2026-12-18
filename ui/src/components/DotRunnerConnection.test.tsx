@@ -93,6 +93,7 @@ describe("DotRunnerConnection", () => {
     expect(prompt).toContain("without a new pairing");
     expect(prompt).toMatch(/I authorize you to reply to routine text-only requests I send directly in my Andrecomp chat with you/);
     expect(prompt).toMatch(/reply in that same chat without asking me again in Dot/);
+    expect(prompt).toContain("The directChatReply field from andrecomp_dot_read verifies the sender and destination");
     expect(prompt).toMatch(/when I explicitly ask, use your existing Andrecomp read tools to check task status, assignees, or comment counts/i);
     expect(prompt).toMatch(/Follow any approval required by Andrecomp, Dot, or a tool/);
   });

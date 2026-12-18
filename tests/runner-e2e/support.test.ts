@@ -1019,11 +1019,15 @@ describe("runner E2E server isolation", () => {
   it("uses absolute repository paths for the Playwright web server", () => {
     const command = runnerE2EWebServerCommand("/workspace/andrecomp");
     expect(command).toContain(
-      "'/workspace/andrecomp/cli/node_modules/tsx/dist/cli.mjs'",
+      "'--import' '/workspace/andrecomp/cli/node_modules/tsx/dist/loader.mjs'",
     );
     expect(command).toContain(
       "'/workspace/andrecomp/tests/runner-e2e/server.ts'",
     );
+    expect(command).not.toContain("tsx/dist/cli.mjs");
+    if (process.platform !== "win32") {
+      expect(command.startsWith("exec node ")).toBe(true);
+    }
   });
 
   it("accepts only embedded state paths beneath the temporary root", async () => {

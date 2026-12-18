@@ -1921,7 +1921,10 @@ class CodexAcpxSession implements HarnessSession {
       if (kimiCommentary) this.#emit("item.completed", { kind: "agentMessage", channel: "progress", providerPhase: "commentary", text: kimiCommentary.text },
         { turnId, itemId: kimiCommentary.itemId });
     }
-    if (event.type === "tool_call") {
+    if (
+      event.type === "tool_call" &&
+      (event as { andrecompSuppressToolExecution?: unknown }).andrecompSuppressToolExecution !== true
+    ) {
       this.#flushProgress(turnId);
     }
     if (event.type === "status" && event.tag === "usage_update") {

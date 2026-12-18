@@ -801,9 +801,32 @@ function createRuntimeEventStep(
     ? createCursorTaskSubagentTracker()
     : null;
   const emitDelegationRichEvents = (
-    lineageEvent: AcpRuntimeEventShape & { andrecompSubagent?: { delegationId?: string } },
+    lineageEvent: AcpRuntimeEventShape & {
+      andrecompSubagent?: { delegationId?: string };
+      andrecompSubagents?: readonly { delegationId?: string }[];
+    },
     fallbackToolCallId: string,
   ): void => {
+    if (lineageEvent.andrecompSubagents?.length) {
+      for (const subagent of lineageEvent.andrecompSubagents) {
+        const delegationId = acpxOpaqueToolItemId(String(subagent.delegationId ?? fallbackToolCallId));
+        for (const mapped of canonicalProviderEventsFromAcpxRuntimeEvent(
+          { ...lineageEvent, andrecompSubagent: subagent as never, andrecompSubagents: undefined },
+          `${currentTurnId}:subagent`,
+          currentTurnId,
+        )) {
+          if (mapped.payload.schema !== "andrecomp.delegation.v1") continue;
+          const rich = withDelegationIdentity(mapped, delegationId);
+          try {
+            validateAcpxRichEvent(rich);
+            emit("runtime.rich_event", { ...rich }, currentTurnId);
+          } catch {
+            // Display-only lineage must never fail the provider turn.
+          }
+        }
+      }
+      return;
+    }
     if (!lineageEvent.andrecompSubagent) return;
     // Rust names the tool call (and each child's parentItemId) with
     // acpx_opaque_item_id; the delegation must use the same identity.
@@ -843,13 +866,11 @@ function createRuntimeEventStep(
       }
       return;
     }
-    const sanitized = sanitizeRuntimeEvent(
-      normalizeMessage(normalizeToolEvent(withSidecarToolDetail(event, boundRuntimeEventForNormalization(event)))),
-    );
-    const lineage = trackSubagents && event.type === "tool_call" && typeof sanitized.toolCallId === "string"
+    const normalizedTool = normalizeToolEvent(withSidecarToolDetail(event, boundRuntimeEventForNormalization(event)));
+    const lineage = trackSubagents && event.type === "tool_call" && normalizedTool.type === "tool_call" && typeof normalizedTool.toolCallId === "string"
       ? trackSubagents({
           type: "tool_call",
-          toolCallId: sanitized.toolCallId,
+          toolCallId: normalizedTool.toolCallId,
           tag: event.tag,
           title: event.title,
           status: event.status,
@@ -861,9 +882,18 @@ function createRuntimeEventStep(
           _meta: boundedAcpMeta((event as { _meta?: unknown })._meta),
         })
       : null;
+    const sanitized = sanitizeRuntimeEvent(
+      normalizeMessage(
+        lineage?.andrecompSuppressToolExecution
+          ? ({ ...normalizedTool, andrecompSuppressToolExecution: true } as unknown as AcpRuntimeEvent)
+          : normalizedTool,
+      ),
+    );
     if (lineage?.andrecompParentToolCallId) sanitized.parentToolCallId = lineage.andrecompParentToolCallId;
-    emit("runtime.event", sanitized, currentTurnId);
-    if (lineage?.andrecompSubagent) {
+    if (!lineage?.andrecompSuppressToolExecution) {
+      emit("runtime.event", sanitized, currentTurnId);
+    }
+    if (lineage?.andrecompSubagent || lineage?.andrecompSubagents?.length) {
       emitDelegationRichEvents(lineage, String(sanitized.toolCallId));
     }
     if (lineage?.andrecompSettledSubagents?.length) {
