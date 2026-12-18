@@ -1,4 +1,4 @@
-import { ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS, resolveAndrecompRunnerIdleTimeoutMs } from "@andrecomp/adapter-utils";
+import { resolveDefaultAndrecompRunnerIdleTimeoutMs, resolveAndrecompRunnerIdleTimeoutMs } from "@andrecomp/adapter-utils";
 import type { NativeExecutionInput } from "../../vendor/andrecomp-runner/index.js";
 import {
   defaultsRemoteSandboxRunToWarm, defaultsToWarmFollowUp, requiresPerTurnNativeSession, requiresPerTurnOutsideTaskHost,
@@ -45,10 +45,11 @@ export function resolveHeartbeatNativeLifecyclePolicy(input: {
   // An explicit warm choice honors the agent's idle window. The remote default
   // uses the window the environment view forwards to the provider: the
   // environment's, then the agent's.
+  const defaultIdleTimeoutMs = resolveDefaultAndrecompRunnerIdleTimeoutMs();
   const agentPolicy: NativeLifecyclePolicy = agentMode === "warm"
-    ? { mode: "warm", idleTimeoutMs: explicit ? resolveAndrecompRunnerIdleTimeoutMs(input.agentIdleTimeoutMs)
-      : remoteDefault ? resolveAndrecompRunnerIdleTimeoutMs(input.remoteSandboxTarget?.idleTimeoutMs ?? input.agentIdleTimeoutMs)
-        : ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS }
+    ? { mode: "warm", idleTimeoutMs: explicit ? resolveAndrecompRunnerIdleTimeoutMs(input.agentIdleTimeoutMs, defaultIdleTimeoutMs)
+      : remoteDefault ? resolveAndrecompRunnerIdleTimeoutMs(input.remoteSandboxTarget?.idleTimeoutMs ?? input.agentIdleTimeoutMs, defaultIdleTimeoutMs)
+        : defaultIdleTimeoutMs }
     : { mode: "per_turn", idleTimeoutMs: null };
   const supportsManagedWarm = input.adapterType === "andrecomp_runner" && (input.taskOwned ||
     supportsManagedNativeWarmSession(profile, input.managedAiAttribution));

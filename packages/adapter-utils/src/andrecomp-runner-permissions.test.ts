@@ -4,8 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   ANDRECOMP_RUNNER_DEFAULT_MODELS,
   ANDRECOMP_RUNNER_ACPX_PROFILES,
+  ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS,
+  ANDRECOMP_RUNNER_IDLE_TIMEOUT_MAX_MS,
+  ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV,
   andrecompRunnerTransitionConfig,
   isAndrecompRunnerProvider,
+  resolveDefaultAndrecompRunnerIdleTimeoutMs,
+  resolveAndrecompRunnerIdleTimeoutMs,
   resolveAndrecompRunnerModel,
   resolveAndrecompRunnerPermissionMode,
   resolveAndrecompRunnerCursorMode,
@@ -133,5 +138,25 @@ describe("Pi thinking configuration", () => {
     expect(() => resolveAndrecompRunnerPiThinkingLevel("codex", "pi", "low")).toThrow(/only/);
     expect(() => resolveAndrecompRunnerPiThinkingLevel("acpx", "cursor", "low")).toThrow(/only/);
     expect(resolveAndrecompRunnerPiThinkingLevel("codex", undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe("Warm runner idle timeout default resolution", () => {
+  it("reads ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_MS, clamps to [30_000, 1_800_000], and falls back to 300_000 when invalid", () => {
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({})).toBe(ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "600000" })).toBe(600_000);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: " 900000 " })).toBe(900_000);
+    // Clamps low and high positive integer values to [30_000, 1_800_000].
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "1" })).toBe(30_000);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "29999" })).toBe(30_000);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "86400000" })).toBe(1_800_000);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: String(ANDRECOMP_RUNNER_IDLE_TIMEOUT_MAX_MS + 1) })).toBe(1_800_000);
+    // Invalid, non-integer, or zero values fall back to 300_000.
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "0" })).toBe(ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "-100" })).toBe(ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS);
+    expect(resolveDefaultAndrecompRunnerIdleTimeoutMs({ [ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]: "600000ms" })).toBe(ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS);
+    expect(resolveAndrecompRunnerIdleTimeoutMs(undefined, 600_000)).toBe(600_000);
+    expect(resolveAndrecompRunnerIdleTimeoutMs(120_000, 600_000)).toBe(120_000);
+    expect(resolveAndrecompRunnerIdleTimeoutMs(undefined, -1)).toBe(ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS);
   });
 });

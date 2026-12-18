@@ -1,4 +1,4 @@
-import { resolveAndrecompRunnerIdleTimeoutMs } from "@andrecomp/adapter-utils";
+import { resolveDefaultAndrecompRunnerIdleTimeoutMs, resolveAndrecompRunnerIdleTimeoutMs } from "@andrecomp/adapter-utils";
 import type { Environment } from "@andrecomp/shared";
 import { REMOTE_RUNNER_RECONNECT_GRACE_MS } from "./native-runtime/native-runner-recovery-contract.js";
 import {
@@ -108,7 +108,10 @@ export function resolveRunnerEnvironmentForRun<T extends Pick<Environment, "driv
     runnerLifecycleMode: perTurnOnly
       ? "per_turn"
       : (admittedLifecycleMode ?? (managedAiCredentialIdentity && lifecycleMode !== "per_turn" ? "warm" : "per_turn")),
-    runnerIdleTimeoutMs: resolveAndrecompRunnerIdleTimeoutMs(config.runnerIdleTimeoutMs ?? adapterConfig.idleTimeoutMs),
+    runnerIdleTimeoutMs: resolveAndrecompRunnerIdleTimeoutMs(
+      config.runnerIdleTimeoutMs ?? adapterConfig.idleTimeoutMs,
+      resolveDefaultAndrecompRunnerIdleTimeoutMs(),
+    ),
   } };
   if (lifecycleMode !== "warm") {
     if (perTurnOnly && config.reuseLease === true) {
@@ -148,7 +151,10 @@ export function resolveWarmRunnerIdleTimeoutMsForRun(
   if (adapterType !== "andrecomp_runner" || environment.driver !== "sandbox") return undefined;
   const config = environment.config ?? {};
   if (resolveRunnerLifecycleModeForRun(environment, adapterConfig, admittedLifecycleMode, defaultContext) !== "warm") return undefined;
-  return resolveAndrecompRunnerIdleTimeoutMs(config.runnerIdleTimeoutMs ?? adapterConfig.idleTimeoutMs);
+  return resolveAndrecompRunnerIdleTimeoutMs(
+    config.runnerIdleTimeoutMs ?? adapterConfig.idleTimeoutMs,
+    resolveDefaultAndrecompRunnerIdleTimeoutMs(),
+  );
 }
 
 /**

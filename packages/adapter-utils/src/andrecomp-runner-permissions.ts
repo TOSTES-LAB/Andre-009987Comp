@@ -191,12 +191,41 @@ export function resolveAndrecompRunnerModel(
     : ANDRECOMP_RUNNER_DEFAULT_MODELS[provider];
 }
 
-export function resolveAndrecompRunnerIdleTimeoutMs(value: unknown): number {
-  return typeof value === "number" &&
+export const ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV = "ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_MS";
+export const ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_MIN_MS = 30_000;
+export const ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_MAX_MS = 1_800_000;
+
+export function resolveDefaultAndrecompRunnerIdleTimeoutMs(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): number {
+  const raw = env[ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_ENV]?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    return ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS;
+  }
+  return Math.min(
+    ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_MAX_MS,
+    Math.max(ANDRECOMP_RUNNER_WARM_IDLE_TIMEOUT_MIN_MS, parsed),
+  );
+}
+
+export function resolveAndrecompRunnerIdleTimeoutMs(
+  value: unknown,
+  defaultMs = ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS,
+): number {
+  if (
+    typeof value === "number" &&
     Number.isSafeInteger(value) &&
     value > 0 &&
     value <= ANDRECOMP_RUNNER_IDLE_TIMEOUT_MAX_MS
-    ? value
+  ) {
+    return value;
+  }
+  return Number.isSafeInteger(defaultMs) &&
+    defaultMs > 0 &&
+    defaultMs <= ANDRECOMP_RUNNER_IDLE_TIMEOUT_MAX_MS
+    ? defaultMs
     : ANDRECOMP_RUNNER_IDLE_TIMEOUT_DEFAULT_MS;
 }
 

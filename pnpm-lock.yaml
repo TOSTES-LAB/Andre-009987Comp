@@ -39,7 +39,7 @@ overrides:
 
 patchedDependencies:
   '@agentclientprotocol/claude-agent-acp@0.73.0':
-    hash: e4qjwhxfeg2uor6pfpoknpv3w4
+    hash: zq52aay25mgpmwhggccaix5gyi
     path: patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch
   '@agentclientprotocol/codex-acp@1.6.2':
     hash: vldiapoyg6tu33ibydpimcugti
