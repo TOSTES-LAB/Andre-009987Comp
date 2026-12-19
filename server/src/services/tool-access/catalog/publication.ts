@@ -249,10 +249,16 @@ export function createToolCatalogPublication(db: Db, { now, audit, getConnection
           (priorTitle) => descriptorHash({ ...descriptor, title: priorTitle }, riskLevel) === existing.versionHash,
         ),
       );
+      const previousRisk = connectorPolicy.previousRiskForRefresh?.(descriptor.name, riskLevel);
+      const reviewedRiskOnlyChange = previousRisk !== undefined
+        && existing?.riskLevel === previousRisk
+        && existing.schemaHash === schemaHash
+        && existing.versionHash === descriptorHash(descriptor, previousRisk);
       const changed =
         existing &&
         (existing.versionHash !== hash || existing.schemaHash !== schemaHash) &&
-        !andrecompTitleOnlyChange;
+        !andrecompTitleOnlyChange &&
+        !reviewedRiskOnlyChange;
       const andrecompDefined = andrecompDefinedTool(connection, descriptor.name) !== null;
       if (andrecompDefined && existing?.status === "quarantined") releasedNames.add(descriptor.name);
       const leavingAndrecompDefinition = Boolean(!andrecompDefined && existing?.schemaHash
