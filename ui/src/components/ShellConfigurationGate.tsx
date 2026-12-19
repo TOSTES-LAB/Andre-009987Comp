@@ -3,6 +3,27 @@ import { scheduleMainContentFocus } from "@/lib/main-content-focus";
 import { Outlet, useLocation } from "@/lib/router";
 import { AndrecompLoading } from "./AnimatedAndrecompIcon";
 
+/**
+ * Shell selection (`Layout` vs `ProductionLayout`) only depends on
+ * `classicStreamlinedUiEnabled || coordinatorWorkspaceEnabled`. Once
+ * coordinator workspace is loaded and enabled, the streamlined shell is
+ * guaranteed without waiting for `/api/instance/settings/experimental`.
+ */
+export function resolveShellSelectionLoaded({
+  classicStreamlinedUiLoaded,
+  coordinatorWorkspaceLoaded,
+  coordinatorWorkspaceEnabled,
+}: {
+  classicStreamlinedUiLoaded: boolean;
+  coordinatorWorkspaceLoaded: boolean;
+  coordinatorWorkspaceEnabled: boolean;
+}): boolean {
+  return (
+    (classicStreamlinedUiLoaded && coordinatorWorkspaceLoaded) ||
+    (coordinatorWorkspaceLoaded && coordinatorWorkspaceEnabled)
+  );
+}
+
 /** Keep shell selection stable while the independent access gate loads. */
 export function ShellConfigurationGate({
   loaded,
