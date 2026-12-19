@@ -26,7 +26,6 @@ import { useHiddenSettings } from "./hooks/useHiddenSettings";
 import { OnboardingWizardVariant } from "./components/OnboardingWizardVariant";
 import { CloudAccessGate } from "./components/CloudAccessGate";
 import { ConnectionStatusBanner } from "./components/ConnectionStatusBanner";
-import { PageLoadTracker } from "./components/PageLoadTracker";
 import { ShellConfigurationGate } from "./components/ShellConfigurationGate";
 import { AndrecompLoading } from "./components/AnimatedAndrecompIcon";
 import { QueryErrorState } from "./components/QueryView";
@@ -973,7 +972,6 @@ export function App() {
   return (
     <AnnouncementVisitProvider userId={userId}>
       <ConnectionStatusBanner />
-      <PageLoadTracker routes={routeTree} />
       <TranscriptEntryFocusProvider pathname={pathname} openedWithShortcut={transcriptKeyboardOpen}>
         <Suspense fallback={<AndrecompLoading />}><Routes>{routeTree}</Routes></Suspense>
       </TranscriptEntryFocusProvider>

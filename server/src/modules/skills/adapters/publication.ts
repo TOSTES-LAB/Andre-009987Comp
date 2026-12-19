@@ -26,6 +26,7 @@ export type SkillContentPublication = {
 type Revision = {
   repositorySnapshotId?: string | null;
   repositorySkillPath?: string | null;
+  repositoryWrapper?: string | null;
   release?: { id: string; name: string; releasedAt: Date; check: (row: StoredSkillVersion) => void };
   updateCurrentVersion?: boolean;
 };
@@ -44,7 +45,7 @@ export function publicationAdapter(db: Db, packageDb: Db, storage: StorageServic
     return { version, files: await packages.versionFiles(version) };
   }
 
-  async function prepare(companyId: string, files: CompanySkillVersionFileInventoryEntry[], signal?: AbortSignal, store = packages): Promise<PreparedSkillContent> {
+  async function prepare(companyId: string, files: CompanySkillVersionFileInventoryEntry[], signal?: AbortSignal, store: typeof packages | null = packages): Promise<PreparedSkillContent> {
     signal?.throwIfAborted();
     const paths = new Set<string>();
     let bytes = 0;
@@ -68,13 +69,14 @@ export function publicationAdapter(db: Db, packageDb: Db, storage: StorageServic
   // A repository import can already own a shared package. Linked-file edits
   // own a transaction and need a separate connection for package writes.
   async function prepareSnapshot(companyId: string, files: CompanySkillVersionFileInventoryEntry[], options: {
+    creatingCompany?: boolean;
     packageSnapshotId?: string;
     packageFileMap?: PreparedSkillContent["packageFileMap"];
-    release?: { id: string };
     database?: Db | SkillContentTransaction;
   }): Promise<PreparedSkillContent> {
     if (!options.packageSnapshotId) {
-      if (options.release || !skillPackageStorageEnabled()) return { files, packageSnapshotId: null, packageFileMap: null };
+      if (options.creatingCompany) return prepare(companyId, files, undefined, null);
+      if (!skillPackageStorageEnabled()) return { files, packageSnapshotId: null, packageFileMap: null };
       if (!options.database) return prepare(companyId, files);
       return withDedicatedDbConnection(packageDb, connection => prepare(companyId, files, undefined, skillPackageStore(connection, storage)));
     }
@@ -125,10 +127,12 @@ export function publicationAdapter(db: Db, packageDb: Db, storage: StorageServic
     const [version] = await tx.insert(companySkillVersions).values({
       companyId: skill.companyId, companySkillId: skill.id, revisionNumber: Number(counter!.next),
       label: options.label ?? null, packageSnapshotId: candidate.packageSnapshotId, packageFileMap: candidate.packageFileMap,
-      fileInventory: candidate.packageSnapshotId ? [] : candidate.files,
+      // Older servers validate bundled releases against the original inline inventory.
+      fileInventory: candidate.packageSnapshotId && !revision.release ? [] : candidate.files,
+      repositoryWrapper: revision.repositoryWrapper,
       repositorySnapshotId: revision.repositorySnapshotId, repositorySkillPath: revision.repositorySkillPath,
       releaseId: revision.release?.id, releaseName: revision.release?.name, releasedAt: revision.release?.releasedAt,
-      migrationAt: candidate.packageSnapshotId || revision.release ? null : new Date(),
+      migrationAt: candidate.packageSnapshotId && (!revision.repositorySnapshotId || revision.repositoryWrapper) ? null : new Date(),
       authorAgentId: actor?.type === "agent" ? actor.agentId : null,
       authorUserId: actor?.type === "user" ? actor.userId : null,
     }).returning();
@@ -176,7 +180,7 @@ export function publicationAdapter(db: Db, packageDb: Db, storage: StorageServic
   }
 
   async function create(values: typeof companySkills.$inferInsert, content: PreparedSkillContent | CompanySkillVersionFileInventoryEntry[],
-    actor: SkillContentActor | null = null, options: SkillContentPublication = {}) {
+    actor: SkillContentActor | null = null, options: SkillContentPublication = {}, revision?: Revision) {
     const candidate = Array.isArray(content) ? await prepare(values.companyId, content) : content;
     return db.transaction(async tx => {
       const [company] = await tx.select({ id: companies.id }).from(companies)
@@ -189,7 +193,7 @@ export function publicationAdapter(db: Db, packageDb: Db, storage: StorageServic
         .where(and(eq(companySkills.companyId, values.companyId), eq(companySkills.key, values.key)));
       if (existing) throw conflict(`A company skill with slug "${values.slug}" already exists.`);
       const [skill] = await tx.insert(companySkills).values(values).returning();
-      return append(tx, skill!, candidate, actor, options);
+      return append(tx, skill!, candidate, actor, options, {}, revision);
     });
   }
 

@@ -4,7 +4,7 @@ import { aiConnectionService } from "../services/ai-connections.js";
 import { fastResponseService } from "../services/fast-responses.js";
 import { fastResponseReceipt } from "../services/fast-response-provider.js";
 import { connectionIntentService } from "../services/connection-intents.js";
-import { applyConnectorSkills, prepareConnectorSkillDelivery, resolveConnectorAssignments, annotateConnectorSkills } from "../services/connector-runtime.js";
+import { applyConnectorSkills, prepareConnectorSkillDelivery, resolveConnectorAssignments, annotateConnectorSkills, withConnectorResources } from "../services/connector-runtime.js";
 import { AndrecompRunnerToolAuthority } from "../services/native-runtime/andrecomp-runner-tool-authority.js";
 import { renderAndrecompWakePrompt, resolveAndrecompDesiredSkillNames, resolveLegacyAndrecompDesiredSkillNames } from "@andrecomp/adapter-utils/server-utils";
 import express from "express";
@@ -138,7 +138,10 @@ describe("AgentMail durable email pipeline", () => {
     expect(resolveAndrecompDesiredSkillNames(configured, configured.andrecompRuntimeSkills)).toEqual(["TOSTES-LAB/Andre-009987Comp/agentmail"]);
     expect(resolveLegacyAndrecompDesiredSkillNames(configured, configured.andrecompRuntimeSkills)).toContain("TOSTES-LAB/Andre-009987Comp/agentmail");
     const markdown = readFileSync(path.join(configured.andrecompRuntimeSkills[0].source, "SKILL.md"), "utf8");
-    expect(markdown).toContain(f.endpointId);
+    expect(markdown).not.toContain(f.endpointId);
+    const connectionInstructions = withConnectorResources(null, assignments);
+    expect(connectionInstructions?.text).toContain(f.endpointId);
+    expect(connectionInstructions?.text).not.toContain("test-key");
     expect(markdown).toContain("agentmail_send");
     expect(markdown).not.toContain("test-key");
     for (const adapterType of ["cursor_local", "gemini_local", "opencode_local", "pi_local", "codex_local"]) {
@@ -146,7 +149,7 @@ describe("AgentMail durable email pipeline", () => {
       expect(delivery.config.andrecompRuntimeSkills).toEqual([]);
       expect(delivery.config.andrecompConnectorSkillDigest).toBe(configured.andrecompConnectorSkillDigest);
       for (const resumedSession of [false, true]) {
-        expect(renderAndrecompWakePrompt({ connectorSkillInstructions: delivery.instructions }, { resumedSession })).toContain(f.endpointId);
+        expect(renderAndrecompWakePrompt({ connectorSkillInstructions: delivery.instructions, connectionInstructions }, { resumedSession })).toContain(f.endpointId);
       }
     }
     const nativeDelivery = await prepareConnectorSkillDelivery(configured, "andrecomp_runner");
@@ -171,7 +174,7 @@ describe("AgentMail durable email pipeline", () => {
     expect(await resolveConnectorAssignments(db, binding)).toEqual([]);
   });
 
-  it("deduplicates multiple inboxes into one skill and changes the runtime bundle on reassignment", async () => {
+  it("reuses a single skill across inbox assignments and changes session compatibility", async () => {
     const first = await fixture();
     const second = await fixture();
     const binding = { companyId: first.companyId, agentId: first.agentId };
@@ -187,10 +190,13 @@ describe("AgentMail durable email pipeline", () => {
     const after = await applyConnectorSkills(before, before.andrecompRuntimeSkills, assignments);
     expect(after.andrecompRuntimeSkills).toHaveLength(1);
     expect(after.andrecompConnectorSkillDigest).not.toBe(before.andrecompConnectorSkillDigest);
-    expect(after.andrecompRuntimeSkills[0].source).not.toBe(before.andrecompRuntimeSkills[0].source);
+    expect(after.andrecompRuntimeSkills[0].source).toBe(before.andrecompRuntimeSkills[0].source);
     const markdown = readFileSync(path.join(after.andrecompRuntimeSkills[0].source, "SKILL.md"), "utf8");
-    expect(markdown).toContain(first.address);
-    expect(markdown).toContain(second.address);
+    expect(markdown).not.toContain(first.address);
+    expect(markdown).not.toContain(second.address);
+    const instructions = withConnectorResources(null, assignments);
+    expect(instructions?.text).toContain(first.address);
+    expect(instructions?.text).toContain(second.address);
     await second.service.control(extra.id, "remove", { userId: "email-board" });
     expect((await resolveConnectorAssignments(db, binding))[0].resources).toHaveLength(1);
   });

@@ -12,6 +12,7 @@ import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { companySkillRepositorySnapshots as snapshots, companySkillVersions, companySkillSources, withDedicatedDbConnection, type Db, type SkillPackageFileMapping, type SkillPackageStorageReceipt, type SkillPackageRestoreRecipe, type SkillPackageUpload } from "@andrecomp/db";
 import type { CompanySkillVersionFileInventoryEntry } from "@andrecomp/shared";
 import { getStorageService, type StorageService } from "../storage/index.js";
+import { isStorageUnavailableError, recordedStorageFailureDiagnostics } from "../storage/storage-unavailable.js";
 import { resolveAndrecompInstanceRoot } from "../home-paths.js";
 import { conflict, notFound } from "../errors.js";
 import { currentControllerBootId, currentControllerProcessStamp } from "./controller-process-identity.js";
@@ -51,12 +52,15 @@ export function withSkillPackageReadScope<T>(db: Db, action: () => Promise<T>): 
   return readScope.getStore()?.db === db ? action() : readScope.run({ db, descriptors: new Map(), durable: new Map(), versions: new Map() }, action);
 }
 const flights = new WeakMap<Db, Map<string, Promise<unknown>>>();
+const flightStartedAt = new WeakMap<Promise<unknown>, number>();
 function flight<T>(db: Db, key: string, action: () => Promise<T>): Promise<T> {
   let pending = flights.get(db);
   if (!pending) { pending = new Map(); flights.set(db, pending); }
   const existing = pending.get(key);
   if (existing) return existing as Promise<T>;
+  const startedAt = Date.now();
   const work = action().finally(() => pending!.delete(key));
+  flightStartedAt.set(work, startedAt);
   pending.set(key, work);
   return work;
 }
@@ -74,7 +78,9 @@ type PackageFill = {
   notifyIdle: () => void;
 };
 function isTimeoutError(error: unknown): boolean {
-  return error instanceof Error && error.name === "TimeoutError";
+  if ((error instanceof Error || error instanceof DOMException) && error.name === "TimeoutError") return true;
+  if (error instanceof Error && error.cause instanceof DOMException && error.cause.name === "TimeoutError") return true;
+  return recordedStorageFailureDiagnostics(error)?.errorCode === "TimeoutError";
 }
 const packageFills = new WeakMap<Db, Map<string, PackageFill>>();
 function awaitWithCancellation<T>(
@@ -600,6 +606,7 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
         await extractSkillPackageArchive(archivePath, staging, manifest, signal);
       }
     } catch (error) {
+      if (isStorageUnavailableError(error) && signal.aborted) throw error;
       signal.throwIfAborted();
       // A missing/corrupt archive must not hide a still-authoritative legacy
       // body. Only then use the saved, authorized immutable Git recipe.
@@ -631,7 +638,8 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
     const receipt = row.storage;
     const paths = skillPackagePaths(row.companyId, row.id);
     const key = `${paths.manifest}:${receipt?.manifestSha256 ?? row.contentHash}`;
-    const map = version.packageFileMap;
+    // Repository installs consume the complete tree beneath .andrecomp-repository.
+    const map = version.repositorySnapshotId ? null : version.packageFileMap;
     if (!receipt || receipt.totalBytes > SKILL_PACKAGE_VERSION_FILE_CACHE_MAX_ENTRY_BYTES
       || receipt.archiveBytes > SKILL_PACKAGE_VERSION_FILE_CACHE_MAX_ENTRY_BYTES
       || receipt.manifestBytes > SKILL_PACKAGE_VERSION_FILE_CACHE_MAX_ENTRY_BYTES
@@ -772,9 +780,10 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
     }
     return result;
   }
-  async function materialize(row: Descriptor, manifest: SkillPackageManifest) {
+  async function materialize(row: Descriptor, manifest: SkillPackageManifest, allowTimeoutRetry = true): Promise<{ directory: string; created: boolean }> {
     const paths = skillPackagePaths(row.companyId, row.id);
-    return flight(db, `files:${paths.directory}`, async () => {
+    const joinedAt = Date.now();
+    const work = flight(db, `files:${paths.directory}`, async () => {
       await ensureSkillCacheDirectory(paths.parent, true);
       if (await verifySkillPackageDirectory(paths.directory, manifest.files)) return { directory: paths.directory, created: false };
       return withPackageIo(async signal => {
@@ -790,6 +799,20 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
         } finally { await fs.rm(staging, { recursive: true, force: true }); await fs.rm(archivePath, { force: true }); }
       }, undefined, storageIo, PACKAGE_IO_DEADLINE_MS);
     });
+    const startedAt = flightStartedAt.get(work) ?? joinedAt;
+    try {
+      return await work;
+    } catch (error) {
+      if (
+        allowTimeoutRetry
+        && isTimeoutError(error)
+        && joinedAt > startedAt
+        && Date.now() - joinedAt < PACKAGE_IO_DEADLINE_MS
+      ) {
+        return materialize(row, manifest, false);
+      }
+      throw error;
+    }
   }
   async function withPackage<T>(companyId: string, id: string, consume: (root: string, manifest: SkillPackageManifest) => Promise<T>) {
     const row = await descriptor(companyId, id);
@@ -930,7 +953,7 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
           if (restore && !existing.restorable && existing.storage?.manifestSha256 === packageSha256(skillPackageManifestBytes(manifest))) {
             await db.update(snapshots).set({ restore }).where(and(scope(companyId, existing.id), sql`${snapshots.restore} is null`));
           }
-          return { id: existing.id };
+          return { id: existing.id, durable: existing.storage?.durable === true };
         }
         // A stale claim (expired, or whose uploading process is proven dead/fenced/expired)
         // is replaced atomically; the DB trigger retains its exact keys in the deletion outbox.
@@ -991,7 +1014,7 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
               .where(and(scope(companyId, existing.id), sql`${snapshots.upload}->>'token' = ${token}`)).returning({ id: snapshots.id });
           });
           if (!saved) throw conflict("Skill package upload ownership changed");
-          return { id: saved.id, verifiedManifest: manifest };
+          return { id: saved.id, verifiedManifest: manifest, durable: receipt.durable === true };
         } finally {
           await fs.rm(staging, { recursive: true, force: true });
         }
@@ -1000,7 +1023,9 @@ export function skillPackageStore(db: Db, suppliedStorage?: StorageService, cach
         throw error;
       });
     });
-    {
+    // An existing durable receipt needs no promotion. Rewriting it before
+    // locking the skill would invert the publisher's skill -> package order.
+    if (!prepared.durable) {
       const [retained] = await db.update(snapshots).set({ maintenanceAt: new Date(Date.now() + 24 * 60 * 60_000),
         ...(!restore ? { storage: sql`jsonb_set(${snapshots.storage}, '{durable}', 'true'::jsonb)` } : {}) })
         .where(and(scope(companyId, prepared.id), sql`${snapshots.storage} is not null`)).returning({ id: snapshots.id });

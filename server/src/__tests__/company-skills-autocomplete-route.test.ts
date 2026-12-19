@@ -1,3 +1,4 @@
+import { companySkillService } from "../services/company-skills.js";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import request from "supertest";
@@ -13,12 +14,8 @@ import {
 } from "@andrecomp/db";
 import { errorHandler } from "../middleware/error-handler.js";
 import {
-  BUNDLED_AUTOCOMPLETE_REFRESH_COOLDOWN_MS,
   companySkillRoutes,
-  findMissingVersionedBundledKeys,
   formatSkillAutocompleteDescription,
-  isBundledRefreshCooledDown,
-  recordBundledRefreshCooldown,
   SKILL_AUTOCOMPLETE_DESCRIPTION_MAX_CHARS,
   SKILL_AUTOCOMPLETE_DESCRIPTION_SQL_PREFIX_CHARS,
 } from "../routes/company-skills.js";
@@ -91,11 +88,11 @@ describeEmbeddedPostgres("GET /api/companies/:companyId/skills?view=autocomplete
       .expect(400);
   }, 60_000);
 
-  it("returns only lightweight { id, key, name, slug, description } fields sorted by name and key, supports ETag 304, and seeds unseeded companies", async () => {
+  it("returns only lightweight { id, key, name, slug, description } fields sorted by name and key, supports ETag 304, and lists initialized skills", async () => {
     const company = await seedCompanyWithBoardAccess(ctx.db, "Skills Autocomplete Projection");
     const app = routeApp(ctx.db, company.actor, (db) => companySkillRoutes(db));
 
-    // Brand-new unseeded company should seed bundled core skills and return lightweight items
+    await companySkillService(ctx.db).syncBundledSkills(company.companyId);
     const seededRes = await request(app)
       .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
       .expect(200);
@@ -513,7 +510,7 @@ describeEmbeddedPostgres("GET /api/companies/:companyId/skills?view=autocomplete
     expect(afterDeleteIds).not.toContain(secretSkillId);
   }, 60_000);
 
-  it("repairs missing bundled skills for an existing company on view=autocomplete", async () => {
+  it("only reflects bundled skill upgrades after explicit sync", async () => {
     const company = await seedCompanyWithBoardAccess(ctx.db, "Skills Bundled Repair");
     const app = routeApp(ctx.db, company.actor, (db) => companySkillRoutes(db));
 
@@ -540,10 +537,12 @@ describeEmbeddedPostgres("GET /api/companies/:companyId/skills?view=autocomplete
 
     const keys = (res.body as Array<{ key: string }>).map((item) => item.key);
     expect(keys).toContain(`company/${company.companyId}/existing-custom-skill`);
-    expect(keys).toContain("TOSTES-LAB/Andre-009987Comp/andrecomp");
-    expect(keys).toContain("TOSTES-LAB/Andre-009987Comp/first-task");
+    expect(keys).toHaveLength(1);
+    await companySkillService(ctx.db).syncBundledSkills(company.companyId);
+    const upgraded = await request(app).get(`/api/companies/${company.companyId}/skills?view=autocomplete`).expect(200);
+    expect(upgraded.body.map((item: { key: string }) => item.key)).toContain("TOSTES-LAB/Andre-009987Comp/first-task");
 
-    // Also repairs when a single bundled skill is missing from an already-seeded company
+    // Reads cannot install a missing bundle, even in an initialized company.
     await ctx.db
       .delete(companySkills)
       .where(eq(companySkills.key, "TOSTES-LAB/Andre-009987Comp/first-task"));
@@ -552,14 +551,14 @@ describeEmbeddedPostgres("GET /api/companies/:companyId/skills?view=autocomplete
       .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
       .expect(200);
     const repairedKeys = (repairedRes.body as Array<{ key: string }>).map((item) => item.key);
-    expect(repairedKeys).toContain("TOSTES-LAB/Andre-009987Comp/first-task");
+    expect(repairedKeys).not.toContain("TOSTES-LAB/Andre-009987Comp/first-task");
   }, 60_000);
 
   it("does not trigger synchronous refreshInventory loop when bundled skills are hidden by visibilityCondition", async () => {
     const company = await seedCompanyWithBoardAccess(ctx.db, "Skills Restricted Bundled");
     const adminApp = routeApp(ctx.db, company.actor, (db) => companySkillRoutes(db));
 
-    // Seed bundled skills once via board admin
+    await companySkillService(ctx.db).syncBundledSkills(company.companyId);
     const initialRes = await request(adminApp)
       .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
       .expect(200);
@@ -632,103 +631,5 @@ describeEmbeddedPostgres("GET /api/companies/:companyId/skills?view=autocomplete
       .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
       .expect(200);
     expect(secondRes.headers["server-timing"]).toContain("skills_refresh;dur=0.0");
-  }, 60_000);
-
-  it("enforces per-Db bundled refresh cooldown, bypasses for a newly missing key, and retries after expiry", async () => {
-    // Unit-level cooldown semantics
-    const fakeDb = {};
-    const t0 = 1_000_000;
-    expect(
-      findMissingVersionedBundledKeys(
-        [{ key: "TOSTES-LAB/Andre-009987Comp/first-task", currentVersionId: null }],
-        ["TOSTES-LAB/Andre-009987Comp/first-task"],
-      ),
-    ).toEqual(["TOSTES-LAB/Andre-009987Comp/first-task"]);
-
-    recordBundledRefreshCooldown(fakeDb, "company-a", ["TOSTES-LAB/Andre-009987Comp/first-task"], t0);
-    expect(isBundledRefreshCooledDown(fakeDb, "company-a", ["TOSTES-LAB/Andre-009987Comp/first-task"], t0 + 1_000)).toBe(true);
-    expect(
-      isBundledRefreshCooledDown(
-        fakeDb,
-        "company-a",
-        ["TOSTES-LAB/Andre-009987Comp/first-task", "TOSTES-LAB/Andre-009987Comp/andrecomp"],
-        t0 + 1_000,
-      ),
-    ).toBe(false);
-    expect(
-      isBundledRefreshCooledDown(
-        fakeDb,
-        "company-a",
-        ["TOSTES-LAB/Andre-009987Comp/first-task"],
-        t0 + BUNDLED_AUTOCOMPLETE_REFRESH_COOLDOWN_MS,
-      ),
-    ).toBe(false);
-
-    // End-to-end HTTP route verification
-    const company = await seedCompanyWithBoardAccess(ctx.db, "Skills Refresh Cooldown");
-    const app = routeApp(ctx.db, company.actor, (db) => companySkillRoutes(db));
-
-    // Seed company initially
-    await request(app)
-      .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
-      .expect(200);
-
-    // Remove first-task and record active cooldown (simulating a refresh that left it missing/unversioned)
-    await ctx.db
-      .delete(companySkills)
-      .where(
-        and(
-          eq(companySkills.companyId, company.companyId),
-          eq(companySkills.key, "TOSTES-LAB/Andre-009987Comp/first-task"),
-        ),
-      );
-    recordBundledRefreshCooldown(ctx.db, company.companyId, ["TOSTES-LAB/Andre-009987Comp/first-task"], Date.now());
-
-    // 1. Repeated request for the same cooled-down key skips refreshInventory
-    const cooledRes = await request(app)
-      .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
-      .expect(200);
-    expect(cooledRes.headers["server-timing"]).toContain("skills_refresh;dur=0.0");
-    expect((cooledRes.body as Array<{ key: string }>).map((s) => s.key)).not.toContain(
-      "TOSTES-LAB/Andre-009987Comp/first-task",
-    );
-
-    // 2. Deleting a DIFFERENT bundled key bypasses the cooldown and repairs immediately
-    await ctx.db
-      .delete(companySkills)
-      .where(
-        and(
-          eq(companySkills.companyId, company.companyId),
-          eq(companySkills.key, "TOSTES-LAB/Andre-009987Comp/andrecomp"),
-        ),
-      );
-    const bypassedRes = await request(app)
-      .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
-      .expect(200);
-    const bypassedKeys = (bypassedRes.body as Array<{ key: string }>).map((s) => s.key);
-    expect(bypassedKeys).toContain("TOSTES-LAB/Andre-009987Comp/first-task");
-    expect(bypassedKeys).toContain("TOSTES-LAB/Andre-009987Comp/andrecomp");
-
-    // 3. Expired cooldown allows another refresh attempt and repairs the missing key
-    await ctx.db
-      .delete(companySkills)
-      .where(
-        and(
-          eq(companySkills.companyId, company.companyId),
-          eq(companySkills.key, "TOSTES-LAB/Andre-009987Comp/first-task"),
-        ),
-      );
-    recordBundledRefreshCooldown(
-      ctx.db,
-      company.companyId,
-      ["TOSTES-LAB/Andre-009987Comp/first-task"],
-      Date.now() - BUNDLED_AUTOCOMPLETE_REFRESH_COOLDOWN_MS - 1,
-    );
-    const expiredRes = await request(app)
-      .get(`/api/companies/${company.companyId}/skills?view=autocomplete`)
-      .expect(200);
-    expect((expiredRes.body as Array<{ key: string }>).map((s) => s.key)).toContain(
-      "TOSTES-LAB/Andre-009987Comp/first-task",
-    );
   }, 60_000);
 });
