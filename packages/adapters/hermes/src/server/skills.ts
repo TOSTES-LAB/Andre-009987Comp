@@ -151,20 +151,23 @@ async function buildHermesSkillSnapshot(config: Record<string, unknown>): Promis
   // Andrecomp-managed skills
   for (const entry of andrecompEntries) {
     const desired = desiredSet.has(entry.key);
+    const missing = isAndrecompSkillSourceMissing(entry);
     entries.push({
       key: entry.key,
       runtimeName: entry.runtimeName,
+      versionId: entry.versionId ?? null,
+      currentVersionId: entry.currentVersionId ?? null,
       desired,
       managed: true,
-      state: desired ? "configured" : "available",
+      state: missing ? "missing" : desired ? "configured" : "available",
       origin: "company_managed",
       originLabel: "Managed by Andrecomp",
       readOnly: false,
-      sourcePath: entry.source,
+      sourcePath: missing ? null : entry.source,
       targetPath: null,
-      detail: desired
-        ? "Will be available on the next run via Hermes skill loading."
-        : null,
+      detail: missing
+        ? entry.missingDetail ?? "Andrecomp cannot find this skill in the local runtime skills directory."
+        : desired ? "Will be available on the next run via Hermes skill loading." : null,
     });
   }
 

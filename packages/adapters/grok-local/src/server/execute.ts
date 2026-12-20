@@ -38,6 +38,7 @@ import {
   joinPromptSections,
   parseObject,
   readAndrecompIssueWorkModeFromContext,
+  isAndrecompSkillSourceMissing,
   readAndrecompRuntimeSkillEntries,
   renderTemplate,
   hydrateFreshSessionHandoff,
@@ -301,7 +302,7 @@ async function executeTurn(ctx: AdapterExecutionContext): Promise<AdapterExecuti
     cwd: projectAssetsDir ?? cwd,
     instructionsFilePath,
     readInstructions: () => readInstructionsFile(ctx, instructionsFilePath),
-    skillEntries: grokSkillEntries,
+    skillEntries: grokSkillEntries.filter((entry) => !isAndrecompSkillSourceMissing(entry)),
     desiredSkillNames: desiredGrokSkillNames,
     onLog,
   }).catch(async error => { if (projectAssetsDir) await fs.rm(projectAssetsDir, { recursive: true, force: true }); throw error; });

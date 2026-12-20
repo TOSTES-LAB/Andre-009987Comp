@@ -370,6 +370,13 @@ describe("grok_local execute", () => {
       await fs.writeFile(path.join(skillSource, "SKILL.md"), "---\nname: andrecomp\ndescription: test\n---\n");
     });
 
+    it("launches without staging a missing assigned skill", async () => {
+      await run({
+        andrecompRuntimeSkills: [{ key: "docs", runtimeName: "docs", source: "", sourceStatus: "missing" }],
+        andrecompSkillSync: { desiredSkills: ["docs"] },
+      });
+    });
+
     it("leaves out AGENTS.md when it leads outside, and says so", async () => {
       await fs.symlink(path.join(outside, "note.md"), path.join(cwd, "AGENTS.md"));
       const { agents } = await run();
