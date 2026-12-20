@@ -1555,6 +1555,17 @@ interface ToolDiscoveryScope {
     connectionsById: ReadonlyMap<string, typeof toolConnections.$inferSelect>;
     applicationsById: ReadonlyMap<string, typeof toolApplications.$inferSelect>;
     pluginApps?: Awaited<ReturnType<typeof pluginAppCatalogFor>>;
+    catalogEntries?: Array<{
+      id: string;
+      companyId: string;
+      connectionId: string | null;
+      applicationId: string | null;
+      riskLevel: typeof toolCatalogEntries.$inferSelect["riskLevel"];
+      toolName: string | null;
+      status: string;
+      versionHash: string | null;
+      schemaHash: string | null;
+    }>;
   }>>;
   connectionTools: Map<string, Promise<ToolGatewayDescriptor[]>>;
   toolsForAgent: Map<string, Promise<ToolGatewayDescriptor[]>>;
@@ -2276,6 +2287,17 @@ export function createToolGatewayService(
     connectionsById: ReadonlyMap<string, typeof toolConnections.$inferSelect>;
     applicationsById: ReadonlyMap<string, typeof toolApplications.$inferSelect>;
     pluginApps?: Awaited<ReturnType<typeof pluginAppCatalogFor>>;
+    catalogEntries?: Array<{
+      id: string;
+      companyId: string;
+      connectionId: string | null;
+      applicationId: string | null;
+      riskLevel: typeof toolCatalogEntries.$inferSelect["riskLevel"];
+      toolName: string | null;
+      status: string;
+      versionHash: string | null;
+      schemaHash: string | null;
+    }>;
   }> {
     if (scope?.connectionIds.size === 0) {
       return { tools: [], connectionsById: new Map(), applicationsById: new Map() };
@@ -2442,7 +2464,20 @@ export function createToolGatewayService(
       const applicationsById = new Map<string, typeof toolApplications.$inferSelect>(
         connectionRows.map((row) => [row.application.id, row.application]),
       );
-      return { tools, connectionsById, applicationsById, pluginApps: resolvedPluginApps };
+      const catalogEntries = runCandidates
+        ? eligibleRows.map(({ catalogEntry }) => ({
+            id: catalogEntry.id,
+            companyId: catalogEntry.companyId,
+            connectionId: catalogEntry.connectionId,
+            applicationId: catalogEntry.applicationId,
+            riskLevel: catalogEntry.riskLevel,
+            toolName: catalogEntry.toolName,
+            status: catalogEntry.status,
+            versionHash: catalogEntry.versionHash,
+            schemaHash: catalogEntry.schemaHash,
+          }))
+        : undefined;
+      return { tools, connectionsById, applicationsById, pluginApps: resolvedPluginApps, catalogEntries };
     });
   }
 
@@ -4353,6 +4388,17 @@ export function createToolGatewayService(
       status: string;
       type: string;
     }>;
+    catalogEntries: Array<{
+      id: string;
+      companyId: string;
+      connectionId: string | null;
+      applicationId: string | null;
+      riskLevel: typeof toolCatalogEntries.$inferSelect["riskLevel"];
+      toolName: string | null;
+      status: string;
+      versionHash: string | null;
+      schemaHash: string | null;
+    }>;
   };
 
   async function connectionToolsForContext(
@@ -4388,7 +4434,15 @@ export function createToolGatewayService(
         ) {
           return [];
         }
-        const [guestBotConnection, catalogResult] = await Promise.all([
+        const runCandidateConnectionIds = runCandidates
+          ? [...new Set(runCandidates.map((row) => row.connectionId))]
+          : null;
+        const preloadedActingUserId = runCandidates && preloadedRun !== undefined
+          ? (session.createdByUserId ?? (session.identityContextId
+            ? (session.responsibleUserId ?? null)
+            : (preloadedRun?.responsibleUserId ?? session.responsibleUserId ?? null)))
+          : null;
+        const [guestBotConnection, catalogResult, preloadedGrantRows, preloadedMembershipRows] = await Promise.all([
           preloadedGuestBotConnection ?? measureRunPhase("connectors.discovery.github", () =>
             cachedInToolDiscoveryScope(
               scope,
@@ -4405,6 +4459,25 @@ export function createToolGatewayService(
             runCandidates,
             policyOnly,
           )),
+          runCandidateConnectionIds && runCandidateConnectionIds.length > 0
+            ? db.select().from(connectionGrants).where(and(
+                eq(connectionGrants.companyId, session.companyId),
+                inArray(connectionGrants.connectionId, runCandidateConnectionIds),
+                inArray(connectionGrants.status, ["active", "needs_reauthorization"]),
+              ))
+            : Promise.resolve(null),
+          preloadedActingUserId
+            ? db
+                .select({ id: companyMemberships.id, role: companyMemberships.membershipRole })
+                .from(companyMemberships)
+                .where(and(
+                  eq(companyMemberships.companyId, session.companyId),
+                  eq(companyMemberships.principalType, "user"),
+                  eq(companyMemberships.principalId, preloadedActingUserId),
+                  eq(companyMemberships.status, "active"),
+                ))
+                .limit(1)
+            : Promise.resolve(null),
         ]);
         const wanted = runCandidates && new Set(runCandidates.map(row => row.id));
         let connectedTools = catalogResult.tools
@@ -4413,6 +4486,7 @@ export function createToolGatewayService(
           .filter(tool => !guestBotConnection || !tool.connectionId || (tool.connectionId === guestBotConnection && tool.providerType === "andrecomp_github_chat"));
         const connectionIds = [...new Set(connectedTools.flatMap((tool) => tool.connectionId ? [tool.connectionId] : []))];
         if (connectionIds.length) {
+          const connectionIdSet = new Set(connectionIds);
           const preloadedById = new Map<string, typeof toolConnections.$inferSelect>(catalogResult.connectionsById);
           if (candidateConnections) {
             for (const connection of candidateConnections) {
@@ -4420,12 +4494,16 @@ export function createToolGatewayService(
             }
           }
           const allPreloaded = connectionIds.every((id) => preloadedById.has(id));
+          const allGrantsPreloaded = preloadedGrantRows !== null && runCandidateConnectionIds !== null
+            && connectionIds.every((id) => runCandidateConnectionIds.includes(id));
           const [grantRows, connections] = await Promise.all([
-            db.select().from(connectionGrants).where(and(
-              eq(connectionGrants.companyId, session.companyId),
-              inArray(connectionGrants.connectionId, connectionIds),
-              inArray(connectionGrants.status, ["active", "needs_reauthorization"]),
-            )),
+            allGrantsPreloaded
+              ? Promise.resolve(preloadedGrantRows.filter((grant) => connectionIdSet.has(grant.connectionId)))
+              : db.select().from(connectionGrants).where(and(
+                  eq(connectionGrants.companyId, session.companyId),
+                  inArray(connectionGrants.connectionId, connectionIds),
+                  inArray(connectionGrants.status, ["active", "needs_reauthorization"]),
+                )),
             allPreloaded
               ? Promise.resolve(connectionIds.map((id) => preloadedById.get(id)!))
               : db.select().from(toolConnections).where(and(
@@ -4455,6 +4533,11 @@ export function createToolGatewayService(
                 status: application.status,
                 type: application.type,
               });
+            }
+            if (catalogResult.catalogEntries) {
+              for (const entry of catalogResult.catalogEntries) {
+                policyCatalogOut.catalogEntries.push(entry);
+              }
             }
           }
           const hasActiveGrant = new Set<string>();
@@ -4512,16 +4595,18 @@ export function createToolGatewayService(
                 ? Promise.resolve(catalogResult.pluginApps)
                 : pluginAppCatalogFor(db, connections),
               actingUserId
-                ? db
-                    .select({ id: companyMemberships.id, role: companyMemberships.membershipRole })
-                    .from(companyMemberships)
-                    .where(and(
-                      eq(companyMemberships.companyId, session.companyId),
-                      eq(companyMemberships.principalType, "user"),
-                      eq(companyMemberships.principalId, actingUserId),
-                      eq(companyMemberships.status, "active"),
-                    ))
-                    .limit(1)
+                ? (preloadedMembershipRows !== null && actingUserId === preloadedActingUserId
+                    ? Promise.resolve(preloadedMembershipRows)
+                    : db
+                        .select({ id: companyMemberships.id, role: companyMemberships.membershipRole })
+                        .from(companyMemberships)
+                        .where(and(
+                          eq(companyMemberships.companyId, session.companyId),
+                          eq(companyMemberships.principalType, "user"),
+                          eq(companyMemberships.principalId, actingUserId),
+                          eq(companyMemberships.status, "active"),
+                        ))
+                        .limit(1))
                 : Promise.resolve([]),
               defaultOrgGrantIds.length > 0
                 ? db
@@ -4752,7 +4837,7 @@ export function createToolGatewayService(
     const channels = rows.filter(row => row.transport === "chat_sdk" || row.transport === "voice");
     const channelIds = new Set(channels.map(row => row.connectionId));
     const ordinary = rows.filter(row => !channelIds.has(row.connectionId));
-    const policyCatalog: PreloadedPolicyCatalog = { connections: [], applications: [] };
+    const policyCatalog: PreloadedPolicyCatalog = { connections: [], applications: [], catalogEntries: [] };
     const candidates = await measureToolDiscovery(work => toolDiscoveryScheduler.run(work, signal), async () => {
       const guestBotPromise = (ordinary.length || channelIds.size)
         ? measureRunPhase("connectors.discovery.github", () => githubGuestBotConnectionForSession(db, session))
@@ -4788,6 +4873,9 @@ export function createToolGatewayService(
         ...verified.verifiedRows,
         ...(policyCatalog.connections.length ? { connections: policyCatalog.connections } : {}),
         ...(policyCatalog.applications.length ? { applications: policyCatalog.applications } : {}),
+        ...(policyCatalog.catalogEntries.length ? {
+          catalogEntries: { companyId: binding.companyId, entries: policyCatalog.catalogEntries },
+        } : {}),
       },
     );
   }
