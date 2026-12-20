@@ -13439,21 +13439,6 @@ async function executeAndrecompNativeSessionAttempt(
     : null;
   let effectiveRunnerInstanceId =
     durableRunnerBinding?.runnerInstanceId ?? input.runnerInstanceId;
-  if (effectiveRunnerInstanceId !== input.runnerInstanceId) {
-    await input.db
-      .update(heartbeatRuns)
-      .set({
-        runnerInstanceId: effectiveRunnerInstanceId,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(heartbeatRuns.id, input.execution.binding.runId),
-          eq(heartbeatRuns.companyId, input.execution.binding.companyId),
-          eq(heartbeatRuns.agentId, input.execution.binding.agentId),
-        ),
-      );
-  }
   const leaseOwner =
     input.leaseOwner ?? `${effectiveRunnerInstanceId}:${randomUUID()}`;
   const controller = await currentNativeControllerIdentity();
@@ -13489,25 +13474,44 @@ async function executeAndrecompNativeSessionAttempt(
             const startup = nativeSessionStartups.get(input.execution.binding.runId);
             if (startup) startup.executionContext = startupContextBeforeClaim;
           }
-          const coordinator = await tx
-            .select()
-            .from(nativeRunFinalizations)
-            .where(
-              and(
-                eq(nativeRunFinalizations.runId, input.execution.binding.runId),
-                eq(
-                  nativeRunFinalizations.companyId,
-                  input.execution.binding.companyId,
+          const [coordinator, boundRun] = await Promise.all([
+            tx
+              .select()
+              .from(nativeRunFinalizations)
+              .where(
+                and(
+                  eq(nativeRunFinalizations.runId, input.execution.binding.runId),
+                  eq(
+                    nativeRunFinalizations.companyId,
+                    input.execution.binding.companyId,
+                  ),
+                  eq(
+                    nativeRunFinalizations.issueId,
+                    input.execution.binding.issueId,
+                  ),
                 ),
-                eq(
-                  nativeRunFinalizations.issueId,
-                  input.execution.binding.issueId,
-                ),
-              ),
-            )
-            .for("update")
-            .limit(1)
-            .then((rows) => rows[0] ?? null);
+              )
+              .for("update")
+              .limit(1)
+              .then((rows) => rows[0] ?? null),
+            tx
+              .select({
+                retryOfRunId: heartbeatRuns.retryOfRunId,
+                scheduledRetryReason: heartbeatRuns.scheduledRetryReason,
+                agentId: heartbeatRuns.agentId,
+                companyId: heartbeatRuns.companyId,
+                nativeIssueId: heartbeatRuns.nativeIssueId,
+                resultJson: heartbeatRuns.resultJson,
+                runtimeMode: heartbeatRuns.runtimeMode,
+                status: heartbeatRuns.status,
+                runnerProfileJson: heartbeatRuns.runnerProfileJson,
+              })
+              .from(heartbeatRuns)
+              .where(eq(heartbeatRuns.id, input.execution.binding.runId))
+              .for("update")
+              .limit(1)
+              .then((rows) => rows[0] ?? null),
+          ]);
           if (!coordinator)
             throw new Error("native_finalization_coordinator_missing");
           // A durable result means provider execution already completed. The
@@ -13515,23 +13519,6 @@ async function executeAndrecompNativeSessionAttempt(
           // provider session and execute the turn a second time.
           if (coordinator.resultId)
             throw new NativeResultPendingFinalizationError();
-          const boundRun = await tx
-            .select({
-              retryOfRunId: heartbeatRuns.retryOfRunId,
-              scheduledRetryReason: heartbeatRuns.scheduledRetryReason,
-              agentId: heartbeatRuns.agentId,
-              companyId: heartbeatRuns.companyId,
-              nativeIssueId: heartbeatRuns.nativeIssueId,
-              resultJson: heartbeatRuns.resultJson,
-              runtimeMode: heartbeatRuns.runtimeMode,
-              status: heartbeatRuns.status,
-              runnerProfileJson: heartbeatRuns.runnerProfileJson,
-            })
-            .from(heartbeatRuns)
-            .where(eq(heartbeatRuns.id, input.execution.binding.runId))
-            .for("update")
-            .limit(1)
-            .then((rows) => rows[0] ?? null);
           if (
             !boundRun ||
             boundRun.runtimeMode !== "native" ||
@@ -13667,61 +13654,69 @@ async function executeAndrecompNativeSessionAttempt(
           const leaseNow = new Date();
           confirmedLeaseDeadline = performance.now() + executionLeaseTtlMs;
           currentControllerProcessStamp();
-          const claimed = await tx
-            .update(nativeRunFinalizations)
-            .set({
-              phase: "observed",
-              attempt: nextAttempt,
-              leaseOwner,
-              // Start the full lease after claim locks and lineage reads finish.
-              leaseExpiresAt: sql`clock_timestamp() + ${executionLeaseTtlMs} * interval '1 millisecond'`,
-              controllerBootId: controller.bootId,
-              controllerHostHash,
-              controllerPid: controller.pid,
-              controllerProcessStartedAt: controller.processStartedAt,
-              controllerGeneration: nextControllerGeneration,
-              failureCode: null,
-              failureDetail: null,
-              nextAttemptAt: null,
-              updatedAt: leaseNow,
-            })
-            .where(
-              and(
-                eq(nativeRunFinalizations.runId, coordinator.runId),
-                eq(
-                  nativeRunFinalizations.companyId,
-                  input.execution.binding.companyId,
-                ),
-                eq(
-                  nativeRunFinalizations.issueId,
-                  input.execution.binding.issueId,
-                ),
-                eq(nativeRunFinalizations.attempt, coordinator.attempt),
-                eq(nativeRunFinalizations.phase, coordinator.phase),
-              ),
-            )
-            .returning({ runId: nativeRunFinalizations.runId })
-            .then((rows) => rows[0] ?? null);
-          if (!claimed) throw new Error("native_session_lease_lost");
-          if (!stopRecovery) toolCatalogMode = nativeToolCatalogFallbackMode(boundRun.runnerProfileJson, coordinator.runId);
+          const nextToolCatalogMode = !stopRecovery
+            ? nativeToolCatalogFallbackMode(boundRun.runnerProfileJson, coordinator.runId)
+            : toolCatalogMode;
           const providerPackAdmission = prepareNativeProviderPackAdmission(coordinator.runId, boundRun.runnerProfileJson, providerPackAdmissionEpoch);
+          const [claimed] = await Promise.all([
+            tx
+              .update(nativeRunFinalizations)
+              .set({
+                phase: "observed",
+                attempt: nextAttempt,
+                leaseOwner,
+                // Start the full lease after claim locks and lineage reads finish.
+                leaseExpiresAt: sql`clock_timestamp() + ${executionLeaseTtlMs} * interval '1 millisecond'`,
+                controllerBootId: controller.bootId,
+                controllerHostHash,
+                controllerPid: controller.pid,
+                controllerProcessStartedAt: controller.processStartedAt,
+                controllerGeneration: nextControllerGeneration,
+                failureCode: null,
+                failureDetail: null,
+                nextAttemptAt: null,
+                updatedAt: leaseNow,
+              })
+              .where(
+                and(
+                  eq(nativeRunFinalizations.runId, coordinator.runId),
+                  eq(
+                    nativeRunFinalizations.companyId,
+                    input.execution.binding.companyId,
+                  ),
+                  eq(
+                    nativeRunFinalizations.issueId,
+                    input.execution.binding.issueId,
+                  ),
+                  eq(nativeRunFinalizations.attempt, coordinator.attempt),
+                  eq(nativeRunFinalizations.phase, coordinator.phase),
+                ),
+              )
+              .returning({ runId: nativeRunFinalizations.runId })
+              .then((rows) => rows[0] ?? null),
+            tx
+              .update(heartbeatRuns)
+              .set({
+                nativePhase: "observed",
+                nativePhaseUpdatedAt: leaseNow,
+                ...(effectiveRunnerInstanceId !== input.runnerInstanceId
+                  ? { runnerInstanceId: effectiveRunnerInstanceId }
+                  : {}),
+                runnerProfileJson: sql`coalesce(${heartbeatRuns.runnerProfileJson}, '{}'::jsonb) || ${JSON.stringify({ ...providerPackAdmission.patch,
+                  ...(claimedStartupContext ? { nativeStartupContext: { schema: "andrecomp.native-startup-context.v1",
+                    companyId: input.execution.binding.companyId, agentId: input.execution.binding.agentId, runId: input.execution.binding.runId,
+                    contextId: claimedStartupContext.id, deadlineAtMs: claimedStartupContext.deadlineAtMs, leaseId: target?.kind === "remote" ? target.leaseId : null,
+                    leaseOwner, controllerGeneration: nextControllerGeneration, attempt: nextAttempt } } : {}),
+                })}::jsonb`,
+                updatedAt: leaseNow,
+              })
+              .where(eq(heartbeatRuns.id, coordinator.runId)),
+          ]);
+          if (!claimed) throw new Error("native_session_lease_lost");
+          toolCatalogMode = nextToolCatalogMode;
           providerPackAdmissionSource = providerPackAdmission.source;
           controllerGeneration = nextControllerGeneration;
           claimedStopCleanup = stopRecovery;
-          await tx
-            .update(heartbeatRuns)
-            .set({
-              nativePhase: "observed",
-              nativePhaseUpdatedAt: leaseNow,
-              runnerProfileJson: sql`coalesce(${heartbeatRuns.runnerProfileJson}, '{}'::jsonb) || ${JSON.stringify({ ...providerPackAdmission.patch,
-                ...(claimedStartupContext ? { nativeStartupContext: { schema: "andrecomp.native-startup-context.v1",
-                  companyId: input.execution.binding.companyId, agentId: input.execution.binding.agentId, runId: input.execution.binding.runId,
-                  contextId: claimedStartupContext.id, deadlineAtMs: claimedStartupContext.deadlineAtMs, leaseId: target?.kind === "remote" ? target.leaseId : null,
-                  leaseOwner, controllerGeneration: nextControllerGeneration, attempt: nextAttempt } } : {}),
-              })}::jsonb`,
-              updatedAt: leaseNow,
-            })
-            .where(eq(heartbeatRuns.id, coordinator.runId));
           return nextAttempt;
         })).then(async claimedAttempt => {
           const startup = nativeSessionStartups.get(input.execution.binding.runId);
@@ -13886,13 +13881,22 @@ async function executeAndrecompNativeSessionAttempt(
         );
     }
   };
+  const clearStalePluginTaskDescription = () => {
+    const currentPluginTaskId =
+      input.runnerExecutionTarget?.kind === "remote" && input.runnerExecutionTarget.transport === "sandbox"
+        ? input.runnerExecutionTarget.sandboxLeaseAcquisition?.providerLeaseId
+        : undefined;
+    if (!currentPluginTaskId || pluginTaskDescription?.taskId !== currentPluginTaskId) {
+      pluginTaskDescription = undefined;
+    }
+  };
   const retireWarmEntry = async (scope: string, entry: WarmNativeSession) => {
     if (entry.preparingRunId && entry.preparingRunId !== input.execution.binding.runId) {
       throw new Error("native_session_supervisor_busy");
     }
     entry.preparingRunId = undefined;
     await finishStartupContextForFallback();
-    pluginTaskDescription = undefined;
+    clearStalePluginTaskDescription();
     const preparedCopy = entry.instructionPreparationRunId === input.execution.binding.runId;
     if (entry.busy && !preparedCopy) throw new Error("native_session_supervisor_busy");
     if (entry.idleTimer !== null) clearTimeout(entry.idleTimer);
@@ -13929,7 +13933,7 @@ async function executeAndrecompNativeSessionAttempt(
   const detachEndedOtherSandboxWarmEntry = async (scope: string, entry: WarmNativeSession) => {
     entry.preparingRunId = undefined;
     await finishStartupContextForFallback();
-    pluginTaskDescription = undefined;
+    clearStalePluginTaskDescription();
     if (entry.idleTimer !== null) clearTimeout(entry.idleTimer);
     entry.idleTimer = null;
     const cleanupReason = "warm native session sandbox lease ended";
@@ -14619,7 +14623,10 @@ async function executeAndrecompNativeSessionAttempt(
       if (entry?.preparingRunId && entry.preparingRunId !== input.execution.binding.runId) throw new Error("native_session_supervisor_busy");
       if (entry) entry.preparingRunId = undefined;
       const taskTarget = input.runnerExecutionTarget;
-      if ((entry?.pluginTaskId || remoteWarmRecovery?.releasedSource) && taskTarget?.kind === "remote" && taskTarget.transport === "sandbox" && taskTarget.runnerTask) {
+      const needsPreRetirementDescribe = Boolean(
+        remoteWarmRecovery?.releasedSource || (entry?.pluginTaskId && !syncPreDescribeIncompatible),
+      );
+      if (needsPreRetirementDescribe && taskTarget?.kind === "remote" && taskTarget.transport === "sandbox" && taskTarget.runnerTask) {
         const cachedEntryDescription = !executionContext && entry && !entry.released
           && entry.warmAttachState?.pluginTaskDescription?.taskId === taskTarget.sandboxLeaseAcquisition?.providerLeaseId
           ? entry.warmAttachState?.pluginTaskDescription : undefined;
@@ -20230,6 +20237,7 @@ async function createRunnerdBackendWithinSessionClaim(
     input.execution.schema !== "andrecomp.native-execution-input.v6" &&
     input.execution.schema !== "andrecomp.native-execution-input.v8",
   );
+  const localRuntimeApiUrl = resolveLocalRuntimeApiUrl();
   const earlyPluginTaskOwner = isPluginTaskWorkspace && input.beginRetainedRunAttachment
     && input.retainedPluginTaskOwner && !input.remoteWarmRecovery && !input.restartRecovery && !input.prepareRunnerEnvironment
     ? pluginTaskOwner = preparePluginTaskOwner().then(prepared => { input.beginRetainedRunAttachment!(); return prepared; })
@@ -20331,6 +20339,25 @@ async function createRunnerdBackendWithinSessionClaim(
     pluginTaskPrefetchCancelled = true;
     await Promise.allSettled([pluginTaskDescriptionPromise, pluginTaskResumeFromPromise]);
   };
+  const adoptingPersistedRemoteRunner = remoteTarget !== null
+    && input.restartRecovery?.kind === "reattach_remote_runner"
+    && input.controllerPersistence?.runnerArtifact !== undefined;
+  const targetMatchedCodexArtifact = remoteTarget !== null && input.execution.provider.kind === "codex";
+  const canPrefetchRemoteCodexBinary = targetMatchedCodexArtifact
+    && !adoptingPersistedRemoteRunner
+    && Boolean(remoteCommandRunner)
+    && !pluginTask
+    && !input.executionContext?.signal.aborted
+    && !nativeRunsDetachingForRestart.has(input.execution.binding.runId)
+    && getStartupRecoveryState().phase !== "draining";
+  const settledRemoteCodexBinaryPromise = canPrefetchRemoteCodexBinary
+    ? toSettled(timeController("runner_binary", () =>
+        resolveRemoteAndrecompRunnerBinary({
+          runner: remoteCommandRunner!,
+          remoteCwd: remoteTarget.remoteCwd,
+          configuredPath: input.runnerRemoteBinaryPath,
+        })))
+    : undefined;
   const settledRunnerEnvPromise = toSettled(
     input.prepareRunnerEnvironment
       ? timeController("runner_env", async () => (await input.prepareRunnerEnvironment!()) ?? input.runnerEnvironment)
@@ -20340,7 +20367,11 @@ async function createRunnerdBackendWithinSessionClaim(
     earlyPluginTaskOwner ?? Promise.resolve(undefined),
   );
   const drainIndependentSetup = async () => {
-    await Promise.allSettled([settledRunnerEnvPromise, settledPluginTaskOwnerPromise]);
+    await Promise.allSettled([
+      settledRunnerEnvPromise,
+      settledPluginTaskOwnerPromise,
+      settledRemoteCodexBinaryPromise,
+    ]);
     await drainPluginTaskPrefetch();
   };
   const resolveIndependentPrecedenceError = async (fallbackError: unknown, includeOwner = true): Promise<unknown> => {
@@ -20445,7 +20476,7 @@ async function createRunnerdBackendWithinSessionClaim(
     ? createRemoteWorkspaceBindings(remoteTarget.remoteCwd, remoteCommandRunner)
     : undefined;
   const authority = new AndrecompRunnerToolAuthority(input.db, {
-    apiUrl: resolveLocalRuntimeApiUrl(),
+    apiUrl: localRuntimeApiUrl,
     runAttachReservedBytes: nativeRunAttachReservedBytes(input.execution),
     responsibilitiesEnabled: input.responsibilitiesEnabled === true,
     codeModeEnabled: input.codeModeEnabled === true,
@@ -20526,8 +20557,8 @@ async function createRunnerdBackendWithinSessionClaim(
     settledRunnerEnvPromise,
     settledPluginTaskOwnerPromise,
   ]);
-  if (preparedEnvironment.status === "rejected") { authorityEpoch.revoke(); await drainPluginTaskPrefetch(); throw preparedEnvironment.reason; }
-  if (preparedPluginTaskOwner.status === "rejected") { authorityEpoch.revoke(); await drainPluginTaskPrefetch(); throw preparedPluginTaskOwner.reason; }
+  if (preparedEnvironment.status === "rejected") { authorityEpoch.revoke(); await drainIndependentSetup(); throw preparedEnvironment.reason; }
+  if (preparedPluginTaskOwner.status === "rejected") { authorityEpoch.revoke(); await drainIndependentSetup(); throw preparedPluginTaskOwner.reason; }
   const runnerEnvironment = preparedEnvironment.value;
   const assignedMcpKey = computeWarmAssignedMcpKey({
     companyId: input.execution.binding.companyId,
@@ -20540,7 +20571,7 @@ async function createRunnerdBackendWithinSessionClaim(
   });
   if (input.executionContext?.signal.aborted) {
     authorityEpoch.revoke();
-    await drainPluginTaskPrefetch();
+    await drainIndependentSetup();
     input.executionContext.signal.throwIfAborted();
   }
   const { root, durableIdentity, durableBinding } = durableState ??= readDurableState();
@@ -21116,9 +21147,6 @@ async function createRunnerdBackendWithinSessionClaim(
     signal: providerArtifactsSignal() });
   const restoredArtifactDirectory = artifactBackup ? join(artifactBackup.root, "provider-artifacts") : join(root, "provider-artifacts");
   let openCodeLaunchArtifacts: OpenCodeLaunchArtifacts | undefined;
-  const adoptingPersistedRemoteRunner = remoteTarget !== null
-    && input.restartRecovery?.kind === "reattach_remote_runner"
-    && input.controllerPersistence?.runnerArtifact !== undefined;
   const remoteOpenCodeArtifacts = remoteTarget?.transport === "ssh" && input.execution.provider.kind === "opencode" && !adoptingPersistedRemoteRunner
     ? await timeController("companion_selection", () => resolveRemoteOpenCodeArtifacts({
       runner: remoteCommandRunner!, remoteCwd: remoteTarget.remoteCwd,
@@ -21188,13 +21216,15 @@ async function createRunnerdBackendWithinSessionClaim(
   // filesystem; the remote launcher separately owns the sandbox command path.
   // When an explicit remote artifact is configured, prepareRemoteRunner stages
   // these exact bytes at remoteBinary before launch.
-  const targetMatchedCodexArtifact = remoteTarget !== null && input.execution.provider.kind === "codex";
-  // The persisted admission owns a surviving runner's identity. Local release
-  // files are launch inputs and may no longer exist on a replacement controller.
   const controllerRunnerBinary = adoptingPersistedRemoteRunner
     ? input.runnerRemoteBinaryPath?.trim() || await resolveAndrecompRunnerBinaryAsync()
     : targetMatchedCodexArtifact
-    ? await timeController("runner_binary", () => resolveRemoteAndrecompRunnerBinary({ runner: remoteCommandRunner!, remoteCwd: remoteTarget.remoteCwd, configuredPath: input.runnerRemoteBinaryPath }))
+    ? (settledRemoteCodexBinaryPromise
+      ? await settledRemoteCodexBinaryPromise.then((res) => {
+          if (res.status === "rejected") throw res.reason;
+          return res.value;
+        })
+      : await timeController("runner_binary", () => resolveRemoteAndrecompRunnerBinary({ runner: remoteCommandRunner!, remoteCwd: remoteTarget.remoteCwd, configuredPath: input.runnerRemoteBinaryPath })))
     : remoteTarget
     ? remoteOpenCodeArtifacts?.runnerBinary || remoteClaudeRunnerBinary || input.runnerRemoteBinaryPath?.trim() || remotePiCompanion?.runnerBinary || (useBundledRemoteImageAssets ? await verifiedBundledRemoteRunnerBinary() : await resolveAndrecompRunnerBinaryAsync())
     : await resolveAndrecompRunnerBinaryAsync();
