@@ -122,6 +122,48 @@ describe("AndrecompRunnerToolAuthority", () => {
   });
 
 
+  it("keeps script discovery without a preview when the attach budget is exhausted", () => {
+    const authority = new AndrecompRunnerToolAuthority(db, {
+      companyId, agentId, issueId, runId, codeModeEnabled: true, runAttachReservedBytes: Number.MAX_SAFE_INTEGER,
+    });
+    const tools = authority.definitions();
+    expect(tools.some(tool => tool.name === "get_identity")).toBe(true);
+    const description = tools.find(tool => tool.name === "run_andrecomp_script")?.description;
+    expect(description).toContain("andrecomp.tools()");
+    expect(description).not.toContain("get_identity");
+  });
+
+  it("explains unavailable script calls and lets the caller discover a bound alternative", async () => {
+    const authority = new AndrecompRunnerToolAuthority(db, {
+      companyId, agentId, issueId, runId, codeModeEnabled: true, apiToolsEnabled: false,
+    });
+    const script = (code: string) => authority.execute({
+      tool: "run_andrecomp_script", callId: randomUUID(), arguments: { code },
+    });
+    await expect(script('return andrecomp.review_missing({ private: "never-print" })')).rejects.toMatchObject({
+      code: "andrecomp_runner_tool_not_advertised",
+      message: expect.stringMatching(/review_missing.*andrecomp\.tools\(\)/),
+    });
+    const malformed = await script('return andrecomp.call("bad\\nname", { private: "never-print" })')
+      .catch((error: unknown) => error);
+    if (!(malformed instanceof Error)) throw new Error("Expected the malformed call to fail");
+    expect(malformed).toMatchObject({ code: "andrecomp_runner_tool_not_advertised" });
+    expect(malformed.message).toContain("andrecomp.tools()");
+    expect(malformed.message).not.toMatch(/bad|never-print|search_api|\n/);
+    const description = authority.definitions().find(tool => tool.name === "run_andrecomp_script")?.description;
+    expect(description).toContain("get_identity");
+    expect(description).not.toMatch(/call_api|andrecomp_finish|andrecomp_block/);
+    await expect(script(`
+      try { await andrecomp.call("call_api", { private: "never-print" }); }
+      catch (error) {
+        const tool = andrecomp.tools().find(t => t.name === "get_identity");
+        return [error.code, error.message, (await andrecomp.call(tool.name, {})).agent.id];
+      }
+    `)).resolves.toMatchObject({
+      result: ["andrecomp_runner_tool_not_advertised", expect.stringMatching(/call_api.*andrecomp\.tools\(\)/), agentId],
+    });
+  });
+
   it("routes call_api through the private controller instead of the public callback origin", async () => {
     const privateRequests: Array<{ path: string | undefined; authenticated: boolean }> = [];
     const callbackRequests: string[] = [];

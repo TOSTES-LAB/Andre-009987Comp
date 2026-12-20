@@ -19,6 +19,7 @@ import { createReusableLeaseHandoff } from "../environment-lease-handoff.js";
 import { DurablePrpControlPlane, dispatchToolCallback } from "../../vendor/andrecomp-runner/index.js";
 import * as environmentTaskRuntime from "../environment-task-runtime.js";
 import * as pluginCredentialWriteback from "../plugin-task-credential-writeback.js";
+import { pluginTaskResumeRefused, type PluginTaskResumeRefusal } from "../plugin-task-resume.js";
 import * as pluginTaskRuntime from "./plugin-runner-task.js";
 import * as completionFeedback from "./native-completion-feedback.js";
 import { environmentTaskOperationSchema } from "@andrecomp/plugin-sdk";
@@ -109,6 +110,7 @@ import * as noLaunchProofModule from "./native-maintenance-no-launch.js";
 import { requiresExecutionReconciliation } from "@andrecomp/shared";
 import { LocalRuntimeApiListenerClosedError } from "../../runtime-api.js";
 import {
+  NativeFinalizationMissingError,
   NativeSessionCleanupQuarantinedError,
   NativeSessionCloseUnrecoverableError,
   NativeProviderSideEffectPendingError,
@@ -117,6 +119,7 @@ import {
   NativeGovernedWaitSettlementPendingError,
   NativeSessionProtocolIntegrityError,
 } from "../../vendor/andrecomp-runner/index.js";
+import { isRestartClassFailureCode } from "../continuation-cause.js";
 import * as issueServiceModule from "../issues.js";
 import * as runEventWriter from "../heartbeat-run-events.js";
 import { NativePermissionDeclinedError } from "./native-permission-decline.js";
@@ -17952,6 +17955,135 @@ describe("native session bounded recovery", () => {
     expect(state.execute).toHaveBeenCalledTimes(1);
     } finally { service.mockRestore(); }
   });
+  it("terminates NativeFinalizationMissingError after disposition recovery without auto-retry", async () => {
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const failure = new NativeFinalizationMissingError({
+      terminalEventType: "turn.completed",
+      dispositionRecoveryAttempted: true,
+    });
+    state.execute.mockReset().mockRejectedValueOnce(failure);
+    state.upsertRecoveryAction.mockReset().mockResolvedValue({});
+    const updateIssue = vi.fn(async () => ({ status: "blocked", statusVersion: 9 }));
+    const service = vi.spyOn(issueServiceModule, "issueService").mockReturnValue({ update: updateIssue } as unknown as ReturnType<typeof issueServiceModule.issueService>);
+    try {
+      await expect(executeAndrecompNativeSession({
+        db: leaseDb(execution, {}, {}, updates, { sessionCheckpoint: { providerSessionId: "provider-existing" } }),
+        execution,
+        runnerInstanceId: "runner",
+      })).rejects.toBe(failure);
+      const finalizationUpdate = updates.find(update => update.table === nativeRunFinalizations && update.values.phase === "terminal_failure")?.values;
+      expect(finalizationUpdate).toMatchObject({
+        phase: "terminal_failure",
+        failureCode: "native_provider_terminal_failed",
+        nextAttemptAt: null,
+        failureDetail: {
+          originalFailureCode: "native_provider_terminal_failed",
+          recoverable: false,
+        },
+      });
+      const runUpdate = updates.find(update => update.table === heartbeatRuns && update.values.status === "failed")?.values;
+      expect(runUpdate).toMatchObject({
+        status: "failed",
+        nativePhase: "terminal_failure",
+        errorCode: "native_provider_terminal_failed",
+      });
+      expect(updateIssue).toHaveBeenCalledWith(execution.binding.issueId, { status: "blocked" }, expect.anything());
+      expect(state.upsertRecoveryAction).toHaveBeenCalledWith(expect.objectContaining({
+        cause: "native_provider_terminal_failed",
+        ownerType: "board",
+        wakePolicy: null,
+      }));
+    } finally { service.mockRestore(); }
+  });
+  it("schedules same-run disposition recovery for initial NativeFinalizationMissingError when checkpoint resume is exact", async () => {
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const failure = new NativeFinalizationMissingError({
+      terminalEventType: "turn.completed",
+      dispositionRecoveryAttempted: false,
+    });
+    state.execute.mockReset().mockRejectedValueOnce(failure);
+    state.upsertRecoveryAction.mockReset().mockResolvedValue({});
+    const service = vi.spyOn(issueServiceModule, "issueService").mockReturnValue({ update: vi.fn(async () => null) } as unknown as ReturnType<typeof issueServiceModule.issueService>);
+    try {
+      await expect(executeAndrecompNativeSession({
+        db: leaseDb(execution, {}, {}, updates, { sessionCheckpoint: { providerSessionId: "provider-existing" } }),
+        execution,
+        runnerInstanceId: "runner",
+      })).rejects.toBe(failure);
+      const finalizationUpdate = updates.find(update => update.table === nativeRunFinalizations && update.values.phase === "retryable_failure")?.values;
+      expect(finalizationUpdate).toMatchObject({
+        phase: "retryable_failure",
+        recoveryState: "resuming_session",
+        failureCode: "native_session_interrupted",
+        nextAttemptAt: expect.any(Date),
+      });
+      expect(updates.some(update => update.table === heartbeatRuns && update.values.nativePhase === "terminal_failure")).toBe(false);
+    } finally { service.mockRestore(); }
+  });
+  it("stops initial NativeFinalizationMissingError permanently when session state is ambiguous", async () => {
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const failure = new NativeFinalizationMissingError({
+      terminalEventType: "turn.completed",
+      dispositionRecoveryAttempted: false,
+    });
+    state.execute.mockReset().mockRejectedValueOnce(failure);
+    state.upsertRecoveryAction.mockReset().mockResolvedValue({});
+    const updateIssue = vi.fn(async () => ({ status: "blocked", statusVersion: 11 }));
+    const service = vi.spyOn(issueServiceModule, "issueService").mockReturnValue({ update: updateIssue } as unknown as ReturnType<typeof issueServiceModule.issueService>);
+    try {
+      await expect(executeAndrecompNativeSession({
+        db: leaseDb(execution, {}, {}, updates, {}),
+        execution,
+        runnerInstanceId: "runner",
+      })).rejects.toBe(failure);
+      expect(updates.find(update => update.table === nativeRunFinalizations && update.values.phase === "terminal_failure")?.values).toMatchObject({
+        phase: "terminal_failure",
+        failureCode: "native_provider_terminal_failed",
+        nextAttemptAt: null,
+      });
+      expect(updates.find(update => update.table === heartbeatRuns && update.values.status === "failed")?.values).toMatchObject({
+        errorCode: "native_provider_terminal_failed",
+      });
+      expect(state.upsertRecoveryAction).toHaveBeenCalledWith(expect.objectContaining({
+        cause: "native_provider_terminal_failed",
+        ownerType: "board",
+        wakePolicy: null,
+      }));
+    } finally { service.mockRestore(); }
+  });
+  it("preserves an acknowledged operator Stop when NativeFinalizationMissingError with dispositionRecoveryAttempted races cancellation", async () => {
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const stop: Record<string, unknown> = {};
+    state.execute.mockReset().mockImplementationOnce(async () => {
+      Object.assign(stop, {
+        cancelledByActorType: "user",
+        cancelledByUserId: "board",
+        nativeCancellation: {
+          schema: "andrecomp.native-cancellation.v1",
+          ...execution.binding,
+          scope: "run",
+          reasonCode: "cancellation_run_only",
+          dispatched: true,
+          dispatchState: "acknowledged",
+          intentAuditId: "intent",
+          acknowledgementAuditId: "ack",
+        },
+      });
+      throw new NativeFinalizationMissingError({
+        terminalEventType: "turn.completed",
+        dispositionRecoveryAttempted: true,
+      }, "custom wrapped missing finalization");
+    });
+    state.upsertRecoveryAction.mockClear();
+    await expect(executeAndrecompNativeSession({
+      db: leaseDb(execution, {}, stop, updates),
+      execution,
+      runnerInstanceId: "stop-before-finalization",
+    })).rejects.toThrow("native_cancellation_pending_recovery");
+    expect(updates.some(update => update.table === heartbeatRuns && update.values.status === "failed")).toBe(false);
+    expect(updates.some(update => update.table === nativeRunFinalizations && update.values.failureCode === "native_retry_cancelled")).toBe(true);
+    expect(state.upsertRecoveryAction).not.toHaveBeenCalled();
+  });
   it.each([["operator", "missing-result"], ["reassignment", "missing-result"], ["operator", "permission-declined"], ["reassignment", "permission-declined"]])("does not turn an acknowledged %s Stop before %s completion into a failure or a retry", async (source, failureKind) => {
     const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
     const stop: Record<string, unknown> = {};
@@ -26724,6 +26856,80 @@ describe("runnerd provider runtime wiring", () => {
     },
   );
 
+  it.each([
+    ["predecessor_candidate_missing", "terminal_failure", NATIVE_HARNESS_STATE_MISMATCH],
+    ["predecessor_not_stopped", "retryable_failure", "native_session_interrupted"],
+  ] as const)(
+    "records %s plugin resume authorization refusal in executeAndrecompNativeSession as %s (%s)",
+    async (reason, expectedPhase, expectedCode) => {
+      const current = scopedNativeExecution(`plugin-resume-refusal-${reason}`);
+      const identity = {
+        runId: current.binding.runId, normalizedSessionId: current.session.normalizedSessionId!,
+        runnerInstanceId: "plugin-runner", environmentLeaseId: "old-task-lease", turnId: "old-turn", itemId: "old-item",
+      };
+      const root = await initializeScopedRunnerRoot(current, identity.runnerInstanceId);
+      await mkdir(join(root, "control-plane"), { recursive: true });
+      await writeFile(join(root, "control-plane/control-plane-state.json"), JSON.stringify(durableControlPlaneState(identity)));
+      const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+      const resume = vi.spyOn(environmentTaskRuntime, "resolvePluginTaskResume").mockImplementation(async (_db, request) => {
+        if (request.inspectCheckpoint) return "prior-task";
+        throw pluginTaskResumeRefused(reason);
+      });
+      const task = vi.fn(async (operation: any) => {
+        environmentTaskOperationSchema.parse(operation);
+        if (operation.kind === "read_state") {
+          return { kind: "state", taskId: "next-task", state: durableRunnerState(identity, "ready") };
+        }
+        return {
+          kind: "description", launchPreparationVersion: 1, projectAuthCheckVersion: 1, taskId: "next-task",
+          runner: { version: "fixture", digest: `sha256:${"a".repeat(64)}` },
+        };
+      });
+      state.createBackend.mockClear();
+      state.upsertRecoveryAction.mockReset().mockResolvedValue({});
+      const updateIssue = vi.fn(async () => ({ status: "blocked", statusVersion: 1 }));
+      const service = vi.spyOn(issueServiceModule, "issueService").mockReturnValue(
+        { update: updateIssue } as unknown as ReturnType<typeof issueServiceModule.issueService>,
+      );
+      try {
+        await expect(executeAndrecompNativeSession({
+          db: leaseDb(current, {}, {}, updates, { sessionCheckpoint: { providerSessionId: "provider-existing" } }),
+          execution: current,
+          runnerInstanceId: identity.runnerInstanceId,
+          useRunnerd: true,
+          runnerIngressAuthorized: true,
+          runnerExecutionTarget: { kind: "remote", transport: "sandbox", remoteCwd: ".", leaseId: "new-task-lease", runnerTask: task },
+        })).rejects.toThrow(`Plugin Runner retained session is not authorized (reason: ${reason})`);
+        expect(state.createBackend).not.toHaveBeenCalled();
+        expect(updates.find(update => update.table === nativeRunFinalizations && update.values.phase === expectedPhase)?.values)
+          .toMatchObject({
+            phase: expectedPhase,
+            failureCode: expectedCode,
+            nextAttemptAt: expectedPhase === "terminal_failure" ? null : expect.any(Date),
+          });
+        if (expectedPhase === "terminal_failure") {
+          expect(updates.find(update => update.table === nativeRunFinalizations && update.values.phase === expectedPhase)?.values)
+            .toMatchObject({
+              failureDetail: {
+                nextAction: expect.stringContaining("persisted lease state"),
+              },
+            });
+          expect(updateIssue).toHaveBeenCalledWith(current.binding.issueId, { status: "blocked" }, expect.anything());
+          expect(state.upsertRecoveryAction).toHaveBeenCalledWith(expect.objectContaining({
+            cause: NATIVE_HARNESS_STATE_MISMATCH,
+            ownerType: "board",
+            wakePolicy: null,
+          }));
+        } else {
+          expect(updateIssue).not.toHaveBeenCalled();
+        }
+      } finally {
+        service.mockRestore();
+        resume.mockRestore();
+      }
+    },
+  );
+
   it.each(["verified", "portable", "wrong-claim", "wrong-state", "wrong-lease"] as const)("reattaches a surviving plugin task through its owner: %s", async mode => {
     const current = scopedNativeExecution(`plugin-live-${mode}`);
     const moved = mode === "portable" || mode === "wrong-claim";
@@ -32327,6 +32533,90 @@ it("classifies saved-identity runner_harness_state_mismatch errors permanently w
   expect(nativeSessionFailureSourceCode(new Error("runner_harness_state_mismatch: resumed_unavailable"))).toBe("native_session_interrupted");
   expect(nativeSessionFailureSourceCode(new Error("runner_harness_state_mismatch: resumed_not_suspended"))).toBe("native_session_interrupted");
   expect(nativeSessionFailureSourceCode(new Error("runner_harness_state_mismatch: provider_state_unreadable"))).toBe("native_session_interrupted");
+});
+
+it("classifies deterministic plugin task resume authorization refusals permanently while keeping transient ones retryable", () => {
+  const now = new Date("2026-12-20T00:00:00.000Z");
+  const expectedDispositionByReason: Record<PluginTaskResumeRefusal, "permanent" | "transient"> = {
+    predecessor_candidate_missing: "permanent",
+    predecessor_candidate_ambiguous: "permanent",
+    predecessor_task_missing: "permanent",
+    identity_mismatch: "permanent",
+    provider_mismatch: "permanent",
+    scope_mismatch: "permanent",
+    resume_task_mismatch: "permanent",
+    next_task_missing: "permanent",
+    same_provider_task: "permanent",
+    predecessor_run_active: "transient",
+    predecessor_not_stopped: "transient",
+    checkpoint_status_unconfirmed: "transient",
+    next_lease_inactive: "transient",
+    next_run_not_running: "transient",
+    next_lease_missing: "transient",
+  };
+  for (const [reason, kind] of Object.entries(expectedDispositionByReason) as Array<[PluginTaskResumeRefusal, "permanent" | "transient"]>) {
+    const direct = pluginTaskResumeRefused(reason);
+    if (kind === "permanent") {
+      const wrappedMessage = new Error(`native_session_recovery_failed: Error: ${direct.message}`);
+      const wrappedCause = new Error("Plugin Runner task failed", { cause: direct });
+      for (const err of [direct, wrappedMessage, wrappedCause]) {
+        const code = nativeSessionFailureSourceCode(err);
+        expect(code, reason).toBe(NATIVE_HARNESS_STATE_MISMATCH);
+        expect(nativeSessionFailureDisposition(1, now, code), reason).toEqual({
+          phase: "terminal_failure",
+          failureCode: NATIVE_HARNESS_STATE_MISMATCH,
+          nextAttemptAt: null,
+        });
+      }
+    } else {
+      const code = nativeSessionFailureSourceCode(direct);
+      expect(code, reason).toBe("native_session_interrupted");
+      expect(nativeSessionFailureDisposition(1, now, code), reason).toEqual({
+        phase: "retryable_failure",
+        failureCode: "native_session_interrupted",
+        nextAttemptAt: new Date(now.getTime() + 30_000),
+      });
+    }
+  }
+
+  expect(nativeSessionFailureSourceCode(new Error("Plugin Runner retained session is not authorized"))).toBe("native_session_interrupted");
+});
+
+it("classifies NativeFinalizationMissingError by dispositionRecoveryAttempted while keeping plain interruptions retryable", () => {
+  const now = new Date("2026-12-20T00:00:00.000Z");
+  const exhausted = new NativeFinalizationMissingError({
+    terminalEventType: "turn.completed",
+    dispositionRecoveryAttempted: true,
+  });
+  const exhaustedCode = nativeSessionFailureSourceCode(exhausted);
+  expect(exhaustedCode).toBe("native_provider_terminal_failed");
+  expect(nativeSessionFailureDisposition(1, now, exhaustedCode)).toEqual({
+    phase: "terminal_failure",
+    failureCode: "native_provider_terminal_failed",
+    nextAttemptAt: null,
+  });
+  expect(requiresExecutionReconciliation(exhaustedCode)).toBe(true);
+  expect(isRestartClassFailureCode(exhaustedCode)).toBe(false);
+
+  const initial = new NativeFinalizationMissingError({
+    terminalEventType: "turn.completed",
+    dispositionRecoveryAttempted: false,
+  });
+  const initialCode = nativeSessionFailureSourceCode(initial);
+  expect(initialCode).toBe("native_session_interrupted");
+  expect(nativeSessionFailureDisposition(1, now, initialCode)).toEqual({
+    phase: "retryable_failure",
+    failureCode: "native_session_interrupted",
+    nextAttemptAt: new Date(now.getTime() + 30_000),
+  });
+
+  const interrupted = new Error("native_finalization_missing: session returned no semantic result");
+  expect(nativeSessionFailureSourceCode(interrupted)).toBe("native_session_interrupted");
+  expect(nativeSessionFailureDisposition(1, now, "native_session_interrupted")).toEqual({
+    phase: "retryable_failure",
+    failureCode: "native_session_interrupted",
+    nextAttemptAt: new Date(now.getTime() + 30_000),
+  });
 });
 describe("HTTP Stop during remote runner staging", () => {
   it("does not dispatch after Stop and bounded bootstrap cleanup", async () => {
