@@ -7,7 +7,7 @@ import type { ActorInfo } from "../types.js";
 import { createOAuthEndpointPolicy } from "./endpoint-policy.js";
 import { createOAuthDiscovery } from "./discovery.js";
 import { asRecord, isSmokeLabOAuthFixture, oauthConfig, normalizeOauthScopes, originOf } from "./metadata.js";
-import { encodeRelayedOAuthCodeVerifier } from "./relay-state.js";
+import { encodeCloudConnectorCodeVerifier, encodeRelayedOAuthCodeVerifier } from "./relay-state.js";
 import { connectionMethodForConnection } from "../connection-methods.js";
 import { GOOGLE_SIGN_IN_CLOUD_ONLY_MESSAGE, googleWorkspaceDraftRequestedScopes, googleWorkspaceSelectedScopes, type GoogleWorkspaceServiceSelection, isGoogleWorkspaceScopeGrant, isGoogleWorkspaceUnifiedSlug } from "@andrecomp/shared";
 import { andrecompGoogleSignInAvailable } from "../../google-sign-in-availability.js";
@@ -18,6 +18,7 @@ import type { ConnectionGrantKind, ToolOAuthStartResult } from "@andrecomp/share
 import { getConnectableAppDefinition } from "@andrecomp/shared";
 import { badRequest, conflict, forbidden, notFound, tooManyRequests, unprocessable } from "../../../errors.js";
 import { isAndrecompCloudConnectorStrategy, AndrecompCloudConnectorError, andrecompCloudConnectorConsentAllowed, type AndrecompCloudConnector, type AndrecompCloudMcpOAuthRelayConfig } from "../../andrecomp-cloud-connector.js";
+import { isPluginOAuthBrokerId } from "../../oauth-broker-plugin.js";
 import { deriveVercelConnectSubject, vercelConnectCallbackUrl, VercelConnectClientError, type VercelConnectClient } from "../../vercel-connect.js";
 
 import type { ConnectionSetupPolicy } from "../connections/setup-policy.js";
@@ -33,8 +34,8 @@ type Dependencies = {
   getConnectionRow(idOrUid: string, companyId?: string): Promise<typeof toolConnections.$inferSelect>;
   setupPolicy: ConnectionSetupPolicy;
   fixedPersonalIdentityForReconnect: ReturnType<typeof createPersonalConnectionIdentity>;
-  currentCloudConnector: () => AndrecompCloudConnector | null;
-  currentMcpOAuthRelay?: () => Promise<AndrecompCloudMcpOAuthRelayConfig | null>;
+  currentCloudConnector: (companyId?: string, pinnedBrokerId?: string) => AndrecompCloudConnector | null | Promise<AndrecompCloudConnector | null>;
+  currentMcpOAuthRelay?: (companyId: string) => Promise<AndrecompCloudMcpOAuthRelayConfig | null>;
   vercelConnect: VercelConnectClient | null;
   ensureOAuthClient: ReturnType<typeof createOAuthClientRegistration>;
   oauthEndpointsForConnection: ReturnType<typeof createOAuthDiscovery>["oauthEndpointsForConnection"];
@@ -406,14 +407,32 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
       if (!managedProfile)
         throw badRequest("This app has an invalid managed connector profile");
       const providerName = galleryEntry?.name ?? "Google Workspace";
-      if (managedProfile.provider === "google" && !andrecompGoogleSignInAvailable()) throw googleSignInCloudOnlyError();
-      if (!andrecompCloudConnectorConsentAllowed(managedProfile.id)) {
+      let cloudConnector: AndrecompCloudConnector | null;
+      try {
+        cloudConnector = await currentCloudConnector(companyId);
+      } catch (error) {
+        if (
+          managedProfile.provider === "google"
+          && !andrecompGoogleSignInAvailable()
+          && error instanceof AndrecompCloudConnectorError
+          && (error.code === "CONNECTOR_MIGRATION_REQUIRED"
+            || error.code === "CONNECTOR_CONFIG_INCOMPLETE"
+            || error.code === "CONNECTOR_CONFIG_INVALID")
+        ) {
+          throw googleSignInCloudOnlyError();
+        }
+        throw error;
+      }
+      const isPluginBroker = isPluginOAuthBrokerId(cloudConnector?.brokerId);
+      if (!isPluginBroker && managedProfile.provider === "google" && !andrecompGoogleSignInAvailable()) {
+        throw googleSignInCloudOnlyError();
+      }
+      if (!isPluginBroker && !andrecompCloudConnectorConsentAllowed(managedProfile.id)) {
         throw unprocessable(
           `${providerName} can no longer be connected through Andrecomp with these permissions. Connect Google Workspace, or set up ${providerName} with your own Google OAuth app.`,
           { code: "andrecomp_cloud_connector_scope_not_offered" },
         );
       }
-      const cloudConnector = currentCloudConnector();
       if (!cloudConnector) {
         throw unprocessable(
           `${providerName} connections through Andrecomp are not available on this instance yet`,
@@ -485,8 +504,9 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
         companyId,
         connectionId: connection.id,
         // Andrecomp Cloud owns PKCE for this flow. The local state row remains the
-        // single-use browser correlator and never stores broker token material.
-        codeVerifier: "andrecomp-cloud-connector",
+        // single-use browser correlator, pins the originating broker, and never
+        // stores broker token material.
+        codeVerifier: encodeCloudConnectorCodeVerifier(cloudConnector.brokerId),
         createdByActorType: binding.actorType,
         createdByActorId: binding.actorId,
         createdBySessionId: binding.sessionId,
@@ -521,26 +541,35 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
       (typeof storedOAuth.clientRedirectUri === "string" &&
         storedOAuth.clientRedirectUri !== input.redirectUri);
     let advertisedRelay: AndrecompCloudMcpOAuthRelayConfig | null = null;
+    let relayConnector: AndrecompCloudConnector | null = null;
     if (!galleryEntry && !isSmokeLabOAuthFixture(connection) && manualEligibleForRelay) {
       try {
-        advertisedRelay = currentMcpOAuthRelay
-          ? await currentMcpOAuthRelay()
-          : ((await currentCloudConnector()?.mcpOAuthRelay?.getConfig()) ?? null);
+        if (currentMcpOAuthRelay) {
+          advertisedRelay = await currentMcpOAuthRelay(companyId);
+        } else {
+          relayConnector = await currentCloudConnector(companyId);
+          advertisedRelay = (await relayConnector?.mcpOAuthRelay?.getConfig()) ?? null;
+        }
       } catch (error) {
         if (!(error instanceof AndrecompCloudConnectorError)) throw error;
         advertisedRelay = null;
       }
     }
+    if (
+      !relayConnector
+      && advertisedRelay
+      && (!manualClient || storedOAuth.clientRedirectUri === advertisedRelay.callbackUrl)
+    ) {
+      try {
+        relayConnector = await currentCloudConnector(companyId);
+      } catch (error) {
+        if (!(error instanceof AndrecompCloudConnectorError)) throw error;
+        relayConnector = null;
+      }
+    }
     const relayClient =
       advertisedRelay && (!manualClient || storedOAuth.clientRedirectUri === advertisedRelay.callbackUrl)
-        ? (() => {
-            try {
-              return currentCloudConnector()?.mcpOAuthRelay ?? null;
-            } catch (error) {
-              if (error instanceof AndrecompCloudConnectorError) return null;
-              throw error;
-            }
-          })()
+        ? (relayConnector?.mcpOAuthRelay ?? null)
         : null;
     const mcpOAuthRelay = relayClient ? advertisedRelay : null;
     const effectiveRedirectUri = mcpOAuthRelay?.callbackUrl ?? input.redirectUri;
@@ -621,6 +650,7 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
       storedCodeVerifier = encodeRelayedOAuthCodeVerifier({
         codeVerifier,
         redirectUri: relaySession.callbackUrl,
+        brokerId: relayConnector?.brokerId,
       });
     }
     await db.insert(toolOauthStates).values({

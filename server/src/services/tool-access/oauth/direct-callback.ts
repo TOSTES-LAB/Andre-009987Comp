@@ -23,6 +23,7 @@ import { secretService } from "../../secrets.js";
 
 import { type OAuthStateStore } from "./state.js";
 import { decodeOAuthStateCodeVerifier } from "./relay-state.js";
+import { LEGACY_OAUTH_BROKER_ID } from "../../oauth-broker-plugin.js";
 import type { AndrecompCloudConnector } from "../../andrecomp-cloud-connector.js";
 import type { OAuthCredentialStore } from "./credential-store.js";
 import type { OAuthCatalogCompletion } from "./catalog-completion.js";
@@ -52,7 +53,7 @@ type Dependencies = {
   ensureDefaultOrganizationGrant: ReturnType<typeof createOrganizationGrantStore>;
   oauthEndpointsForConnection: ReturnType<typeof createOAuthDiscovery>["oauthEndpointsForConnection"];
   exchangeOAuthToken: ReturnType<typeof createOAuthClientProtocol>["exchangeOAuthToken"];
-  currentCloudConnector?: () => AndrecompCloudConnector | null;
+  currentCloudConnector?: (companyId?: string, pinnedBrokerId?: string) => AndrecompCloudConnector | null | Promise<AndrecompCloudConnector | null>;
 };
 
 export function createDirectOAuthCallback(db: Db, dependencies: Dependencies) {
@@ -97,7 +98,10 @@ export function createDirectOAuthCallback(db: Db, dependencies: Dependencies) {
       if (!input.relayClaimId) {
         throw badRequest("OAuth callback is missing a relay claim identifier", { code: "oauth_relay_claim_missing" });
       }
-      const relayClient = currentCloudConnector?.()?.mcpOAuthRelay ?? null;
+      const relayClient = (await currentCloudConnector?.(
+        validatedState.companyId,
+        decodedVerifier.brokerId ?? LEGACY_OAUTH_BROKER_ID,
+      ))?.mcpOAuthRelay ?? null;
       if (!relayClient) {
         throw unprocessable(
           "Andrecomp Cloud OAuth callback relay is not available on this instance yet",

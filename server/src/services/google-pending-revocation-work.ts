@@ -4,21 +4,34 @@ import { registerDeadlineWork } from "./deadline-work.js";
 import type { createDeliveryWorkCoordinator } from "./delivery-work-coordinator.js";
 import { registerIdleLocalWorkProbe } from "./idle-local-work.js";
 import { createAndrecompCloudConnector, andrecompCloudConnectorConfigFromEnv, type AndrecompCloudConnector } from "./andrecomp-cloud-connector.js";
+import { resolveOAuthBrokerConnector } from "./oauth-broker-plugin.js";
+import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import { createGooglePendingRevocation } from "./tool-access/connections/google-pending-revocation.js";
 
 export function registerGooglePendingRevocationWork(
   db: Db,
   coordinator: ReturnType<typeof createDeliveryWorkCoordinator>,
   canRun: () => boolean,
-  options: { currentCloudConnector?: () => AndrecompCloudConnector | null } = {},
+  options: {
+    currentCloudConnector?: (companyId?: string, pinnedBrokerId?: string) => AndrecompCloudConnector | null | Promise<AndrecompCloudConnector | null>;
+    pluginWorkerManager?: PluginWorkerManager;
+  } = {},
 ) {
   let cached: AndrecompCloudConnector | null = null;
-  const currentCloudConnector = options.currentCloudConnector ?? (() => {
+  const legacyCloudConnector = () => {
     if (cached) return cached;
     const config = andrecompCloudConnectorConfigFromEnv();
     cached = config ? createAndrecompCloudConnector({ config }) : null;
     return cached;
-  });
+  };
+  const currentCloudConnector = options.currentCloudConnector ?? ((companyId?: string, pinnedBrokerId?: string) =>
+    resolveOAuthBrokerConnector(db, {
+      companyId,
+      pinnedBrokerId,
+      pluginWorkerManager: options.pluginWorkerManager,
+      getLegacyConnector: legacyCloudConnector,
+    })
+  );
   const revocations = createGooglePendingRevocation(db, { currentCloudConnector });
   let deadline: number | null | undefined;
   const unregister = registerIdleLocalWorkProbe(() => {

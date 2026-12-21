@@ -111,9 +111,11 @@ import {
   isAndrecompCloudConnectorStrategy,
   invalidateAndrecompCloudConnectorCapabilities,
   type AndrecompCloudConnector,
-  andrecompCloudConnectorCapabilitiesFromEnv,
-  andrecompCloudMcpOAuthRelayFromEnv,
 } from "../services/andrecomp-cloud-connector.js";
+import {
+  resolveOAuthBrokerAvailability,
+  resolveOAuthBrokerMcpRelayConfig,
+} from "../services/oauth-broker-plugin.js";
 import { andrecompGoogleSignInAvailable } from "../services/google-sign-in-availability.js";
 import { runtimeCanonicalOrigin } from "../services/cloud-runtime-identity.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
@@ -1070,13 +1072,12 @@ function connectorEnrollmentPrincipal(req: Request): string {
     activeToolMembership(req, companyId);
   }
 
-  function currentMcpOAuthRelay() {
-    if (options.andrecompCloudConnector === undefined) {
-      return andrecompCloudMcpOAuthRelayFromEnv();
-    }
-    return options.andrecompCloudConnector?.mcpOAuthRelay
-      ? options.andrecompCloudConnector.mcpOAuthRelay.getConfig()
-      : Promise.resolve(null);
+  function currentMcpOAuthRelay(companyId: string) {
+    return resolveOAuthBrokerMcpRelayConfig(db, {
+      companyId,
+      pluginWorkerManager: options.pluginWorkerManager,
+      ...(options.andrecompCloudConnector !== undefined ? { explicitConnector: options.andrecompCloudConnector } : {}),
+    });
   }
 
   function omitGalleryServerOnlyFields<T extends { reviewedTools?: unknown }>(app: T): Omit<T, "reviewedTools"> {
@@ -1104,7 +1105,7 @@ function connectorEnrollmentPrincipal(req: Request): string {
       if (details?.code !== "oauth_redirect_origin_unsupported") throw error;
     }
     const [
-      advertisedProfiles,
+      brokerAvailability,
       mcpOAuthRelay,
       settings,
       pluginCatalog,
@@ -1112,12 +1113,12 @@ function connectorEnrollmentPrincipal(req: Request): string {
       aiRouterCatalog,
       aiProviderCatalog,
     ] = await Promise.all([
-      options.andrecompCloudConnector === undefined
-        ? andrecompCloudConnectorCapabilitiesFromEnv()
-        : options.andrecompCloudConnector
-          ? options.andrecompCloudConnector.getCapabilities()
-          : Promise.resolve([]),
-      currentMcpOAuthRelay(),
+      resolveOAuthBrokerAvailability(db, {
+        companyId,
+        pluginWorkerManager: options.pluginWorkerManager,
+        ...(options.andrecompCloudConnector !== undefined ? { explicitConnector: options.andrecompCloudConnector } : {}),
+      }),
+      currentMcpOAuthRelay(companyId),
       instanceSettingsService(db).getExperimental(),
       loadPluginAppCatalog(db),
       describeConnectionCreateCapabilities(req, companyId),
@@ -1126,7 +1127,8 @@ function connectorEnrollmentPrincipal(req: Request): string {
     ]);
     const vercelConnect = vercelConnectIntegrationStatus();
     const pluginApps = pluginCatalog.definitions.map(omitGalleryServerOnlyFields);
-    const cloudHosted = andrecompGoogleSignInAvailable();
+    const isPluginBroker = brokerAvailability.source === "plugin";
+    const googleSignInAvailable = isPluginBroker || andrecompGoogleSignInAvailable();
     res.json({
       ...(oauthCallbackUrl ? { oauthCallbackUrl } : {}),
       ...(mcpOAuthRelay ? { mcpOAuthCallbackUrl: mcpOAuthRelay.callbackUrl } : {}),
@@ -1150,9 +1152,19 @@ function connectorEnrollmentPrincipal(req: Request): string {
       },
       apps: [...APP_STORE_DEFINITIONS.filter((app) => (settings.enableMemoryConnectors || !isMemoryConnectorId(app.slug))
         && isConnectorFeatureEnabled(app, settings)).map((app) =>
-        omitGalleryServerOnlyFields(appWithAndrecompCloudConnectorAvailability(app, advertisedProfiles, cloudHosted))
+        omitGalleryServerOnlyFields(appWithAndrecompCloudConnectorAvailability(
+          app,
+          brokerAvailability.profiles,
+          googleSignInAvailable,
+          { brokerManagedProfiles: isPluginBroker },
+        ))
       ), ...pluginCatalog.definitions.map((app) =>
-        omitGalleryServerOnlyFields(appWithAndrecompCloudConnectorAvailability(app, advertisedProfiles, cloudHosted))
+        omitGalleryServerOnlyFields(appWithAndrecompCloudConnectorAvailability(
+          app,
+          brokerAvailability.profiles,
+          googleSignInAvailable,
+          { brokerManagedProfiles: isPluginBroker },
+        ))
       ), ...aiRouterCatalog.map(omitGalleryServerOnlyFields), ...aiProviderCatalog.map(omitGalleryServerOnlyFields)],
     });
   });
@@ -1294,7 +1306,7 @@ function connectorEnrollmentPrincipal(req: Request): string {
       const companyId = req.params.companyId as string;
       assertToolAppMutationAccess(req, companyId);
       assertNotThisAndrecomp(req, req.body.link);
-      const mcpOAuthRelay = await currentMcpOAuthRelay();
+      const mcpOAuthRelay = await currentMcpOAuthRelay(companyId);
       let redirectUri: string | null = mcpOAuthRelay?.callbackUrl ?? null;
       if (!redirectUri) {
         try {

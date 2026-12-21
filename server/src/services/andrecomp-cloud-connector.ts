@@ -24,6 +24,7 @@ import {
   googleWorkspaceSubmittedScopesIn,
   type GitHubConnectorProfileId,
   type GoogleWorkspaceConnectorProfileId,
+  type ToolOAuthHandoff,
 } from "@andrecomp/shared";
 import {
   loadAndrecompCloudConnectorIdentity,
@@ -688,6 +689,7 @@ function createAndrecompCloudConnectorInternal(input: {
   }
 
   const connector = {
+    brokerId: "legacy" as string,
     instanceIdentity: () => Object.freeze({ instanceId: config.instanceId, environment: config.environment }),
     async syncMcpClientMirror(serialized: string): Promise<unknown> {
       const response = await call("mcp-client-mirror", {subject:"instance-client-metadata",companyId:"instance-client-metadata"}, {field:"binding",value:serialized});
@@ -1034,12 +1036,7 @@ function validateSameOriginHandoffPath(value: unknown): string | null {
   }
 }
 
-function parseCloudHandoff(value: unknown): {
-  kind: "andrecomp_cloud";
-  session: string;
-  handoffPath?: string;
-  reauthPath?: string;
-} | undefined {
+function parseCloudHandoff(value: unknown): ToolOAuthHandoff | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new AndrecompCloudConnectorError("Andrecomp Cloud connector returned an invalid handoff", "CONNECTOR_BAD_RESPONSE");
@@ -1081,6 +1078,7 @@ function parseCloudHandoff(value: unknown): {
 
 export type AndrecompCloudConnector = Omit<
   ReturnType<typeof createAndrecompCloudConnector>,
+  | "brokerId"
   | "instanceIdentity"
   | "slackFormOperation"
   | "photonReceiverOperation"
@@ -1088,6 +1086,7 @@ export type AndrecompCloudConnector = Omit<
   | "readCapabilities"
   | "mcpOAuthRelay"
 > & {
+  readonly brokerId?: string;
   readCapabilities?: ReturnType<typeof createAndrecompCloudConnector>["readCapabilities"];
   instanceIdentity?: () => Readonly<{ instanceId: string; environment: AndrecompCloudConnectorEnvironment }>;
   photonReceiverOperation?: ReturnType<typeof createAndrecompCloudConnector>["photonReceiverOperation"];
@@ -1107,12 +1106,14 @@ export function appWithAndrecompCloudConnectorAvailability(
   app: AppDefinition,
   profiles: readonly string[],
   cloudHosted: boolean,
+  options?: { brokerManagedProfiles?: boolean },
 ): AppDefinition {
   const enabledProfiles = new Set(profiles);
-  const methods = appDefinitionForDeployment(app, { cloudHosted }).methods.filter((method) =>
+  const allowBrokerProfiles = options?.brokerManagedProfiles === true;
+  const methods = appDefinitionForDeployment(app, { cloudHosted: cloudHosted || allowBrokerProfiles }).methods.filter((method) =>
     !isAndrecompCloudConnectorStrategy(method.oauthStrategy)
     || Boolean(method.connectorProfile && enabledProfiles.has(method.connectorProfile)
-      && andrecompCloudConnectorConsentAllowed(method.connectorProfile))
+      && (allowBrokerProfiles || andrecompCloudConnectorConsentAllowed(method.connectorProfile)))
   );
   return {
     ...app,

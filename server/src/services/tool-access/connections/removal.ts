@@ -92,7 +92,7 @@ type RemovalDependencies = {
   secrets: ReturnType<typeof secretService>;
   runtimeSupervisor: Pick<ReturnType<typeof createToolRuntimeSupervisor>, "stopSlot">;
   vercelConnect: VercelConnectClient | null;
-  currentCloudConnector: () => AndrecompCloudConnector | null;
+  currentCloudConnector: (companyId?: string, pinnedBrokerId?: string) => AndrecompCloudConnector | null | Promise<AndrecompCloudConnector | null>;
   getConnectionRow(idOrUid: string, companyId?: string): Promise<typeof toolConnections.$inferSelect>;
 };
 

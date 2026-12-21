@@ -172,7 +172,9 @@ import { googleWorkspaceCatalogToolTitle } from "./google-workspace-rest-dispatc
 import { createToolRuntimeSupervisor } from "./tool-runtime-supervisor.js";
 
 import { andrecompGoogleSignInAvailable } from "./google-sign-in-availability.js";
-import { appWithAndrecompCloudConnectorAvailability, andrecompCloudConnectorCapabilitiesFromEnv, andrecompCloudMcpOAuthRelayFromEnv, createAndrecompCloudConnector, isAndrecompCloudConnectorStrategy, andrecompCloudConnectorConfigFromEnv, type AndrecompCloudConnector, type AndrecompCloudMcpOAuthRelayConfig } from "./andrecomp-cloud-connector.js";
+import { appWithAndrecompCloudConnectorAvailability, createAndrecompCloudConnector, isAndrecompCloudConnectorStrategy, andrecompCloudConnectorConfigFromEnv, AndrecompCloudConnectorError, type AndrecompCloudConnector, type AndrecompCloudMcpOAuthRelayConfig } from "./andrecomp-cloud-connector.js";
+import { resolveOAuthBrokerAvailability, resolveOAuthBrokerConnector, resolveOAuthBrokerMcpRelayConfig } from "./oauth-broker-plugin.js";
+import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import { createVercelConnectClient, deriveVercelConnectSubject, vercelConnectIntegrationStatus, type VercelConnectClient } from "./vercel-connect.js";
 
 type ToolAccessServiceOptions = {
@@ -192,6 +194,8 @@ type ToolAccessServiceOptions = {
   composioAppToolkits?: readonly string[];
   /** Test seam for the centrally registered Gmail OAuth broker. */
   andrecompCloudConnector?: AndrecompCloudConnector | null;
+  /** Plugin worker manager used to resolve authorized `oauth.broker.provide` plugins. */
+  pluginWorkerManager?: PluginWorkerManager;
   /** Test seam for Vercel Connect without live vendor traffic. */
   vercelConnectClient?: VercelConnectClient | null;
   /** Test seam for the AWS calls behind minted AWS MCP credentials. */
@@ -974,7 +978,7 @@ export function toolAccessService(
   const profileResolver = createToolProfileResolver(db, { assertOptionalAgent, resolveInstalledConnectionsForAgent, toCatalogEntry });
   const connectorWasProvided = options.andrecompCloudConnector !== undefined;
   let cachedCloudConnector = options.andrecompCloudConnector ?? null;
-  const currentCloudConnector = (): AndrecompCloudConnector | null => {
+  const legacyCloudConnector = (): AndrecompCloudConnector | null => {
     if (cachedCloudConnector || connectorWasProvided)
       return cachedCloudConnector;
     const config = andrecompCloudConnectorConfigFromEnv();
@@ -983,20 +987,47 @@ export function toolAccessService(
       : null;
     return cachedCloudConnector;
   };
-  async function appForConnectionSetup(app: AppDefinition): Promise<AppDefinition> {
+  const currentCloudConnector = (
+    companyId?: string,
+    pinnedBrokerId?: string,
+  ): AndrecompCloudConnector | null | Promise<AndrecompCloudConnector | null> => {
+    if (connectorWasProvided) {
+      if (pinnedBrokerId && cachedCloudConnector?.brokerId && cachedCloudConnector.brokerId !== pinnedBrokerId) {
+        throw new AndrecompCloudConnectorError("Pinned OAuth broker is unavailable", "CONNECTOR_UNAVAILABLE");
+      }
+      return cachedCloudConnector;
+    }
+    return resolveOAuthBrokerConnector(db, {
+      companyId,
+      pinnedBrokerId,
+      pluginWorkerManager: options.pluginWorkerManager,
+      getLegacyConnector: legacyCloudConnector,
+      now: () => now().getTime(),
+    });
+  };
+  async function appForConnectionSetup(app: AppDefinition, companyId?: string): Promise<AppDefinition> {
     if (!app.methods.some((method) => isAndrecompCloudConnectorStrategy(method.oauthStrategy))) {
       return app;
     }
-    const profiles = connectorWasProvided
-      ? (await currentCloudConnector()?.getCapabilities() ?? [])
-      : await andrecompCloudConnectorCapabilitiesFromEnv();
-    return appWithAndrecompCloudConnectorAvailability(app, profiles, andrecompGoogleSignInAvailable());
+    const availability = await resolveOAuthBrokerAvailability(db, {
+      companyId,
+      pluginWorkerManager: options.pluginWorkerManager,
+      ...(connectorWasProvided ? { explicitConnector: cachedCloudConnector } : {}),
+    });
+    const isPluginBroker = availability.source === "plugin";
+    return appWithAndrecompCloudConnectorAvailability(
+      app,
+      availability.profiles,
+      isPluginBroker || andrecompGoogleSignInAvailable(),
+      { brokerManagedProfiles: isPluginBroker },
+    );
   }
-  async function currentMcpOAuthRelay(): Promise<AndrecompCloudMcpOAuthRelayConfig | null> {
-    if (connectorWasProvided) {
-      return (await currentCloudConnector()?.mcpOAuthRelay?.getConfig()) ?? null;
-    }
-    return await andrecompCloudMcpOAuthRelayFromEnv();
+  async function currentMcpOAuthRelay(companyId: string): Promise<AndrecompCloudMcpOAuthRelayConfig | null> {
+    return await resolveOAuthBrokerMcpRelayConfig(db, {
+      companyId,
+      pluginWorkerManager: options.pluginWorkerManager,
+      ...(connectorWasProvided ? { explicitConnector: cachedCloudConnector } : {}),
+    });
   }
   const vercelConnect =
     options.vercelConnectClient === undefined
@@ -2028,7 +2059,7 @@ export function toolAccessService(
     if (input.galleryKey && !definition)
       throw notFound("Tool app gallery entry not found");
 
-    const galleryEntry = definition ? await appForConnectionSetup(definition) : null;
+    const galleryEntry = definition ? await appForConnectionSetup(definition, companyId) : null;
 
     let existingApplication: typeof toolApplications.$inferSelect | null = null;
     let requestedResumeConnection: typeof toolConnections.$inferSelect | null =
@@ -2746,7 +2777,7 @@ export function toolAccessService(
           manualClientRedirectUri = retainedOAuth!.clientRedirectUri;
         }
       } else if (!galleryEntry) {
-        const relay = await currentMcpOAuthRelay();
+        const relay = await currentMcpOAuthRelay(companyId);
         if (relay) {
           manualClientRedirectUri = relay.callbackUrl;
         }

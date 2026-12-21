@@ -38,6 +38,10 @@ import { readProcessStartedAt } from "../hot-restart.js";
 import { issueService } from "../issues.js";
 import { isLowTrustQuarantined } from "../source-trust.js";
 import { getNativeReviewAssignment, readNativeReviewAssignmentContext } from "./native-review-participant.js";
+import {
+  ANDRECOMP_RUNNER_ATTACHMENT_STAGING_COUNT_DENIED,
+  ANDRECOMP_RUNNER_ATTACHMENT_STAGING_NOT_AUTHORIZED,
+} from "./native-staged-attachment-diagnostics.js";
 
 export type RemoteWorkspaceFileReader = (input: Pick<NativeRunnerFileHandoffInput, "contentRef" | "byteSize" | "sha256">) => Promise<Buffer>;
 
@@ -896,7 +900,7 @@ export async function resolveNativeRunnerWakeAttachmentSelections(input: {
       run.agentStatus,
     )
   ) {
-    throw new Error("andrecomp_runner_attachment_staging_not_authorized");
+    throw new Error(ANDRECOMP_RUNNER_ATTACHMENT_STAGING_NOT_AUTHORIZED);
   }
   const reviewContext = readNativeReviewAssignmentContext(run.contextSnapshot);
   const nativeReview = reviewContext
@@ -908,12 +912,12 @@ export async function resolveNativeRunnerWakeAttachmentSelections(input: {
       })
     : null;
   if (run.assigneeAgentId !== input.binding.agentId && !nativeReview) {
-    throw new Error("andrecomp_runner_attachment_staging_not_authorized");
+    throw new Error(ANDRECOMP_RUNNER_ATTACHMENT_STAGING_NOT_AUTHORIZED);
   }
   const selections: Array<{ readonly id: string; readonly commentId: string | null }> =
     wakeAttachmentSelections(run.contextSnapshot);
   if (selections.length > MAX_NATIVE_STAGED_ATTACHMENTS) {
-    throw new Error("andrecomp_runner_attachment_staging_count_denied");
+    throw new Error(ANDRECOMP_RUNNER_ATTACHMENT_STAGING_COUNT_DENIED);
   }
   // Files a person attached to the task itself (usually description
   // screenshots) are part of every turn's assignment, but no wake comment

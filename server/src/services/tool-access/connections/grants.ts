@@ -28,7 +28,7 @@ type GrantDependencies = {
   getConnectionRow(idOrUid: string, companyId?: string): Promise<typeof toolConnections.$inferSelect>;
   assertSecretRefs: ReturnType<typeof createConnectionCredentialValidation>;
   vercelConnect: VercelConnectClient | null;
-  currentCloudConnector: () => AndrecompCloudConnector | null;
+  currentCloudConnector: (companyId?: string, pinnedBrokerId?: string) => AndrecompCloudConnector | null | Promise<AndrecompCloudConnector | null>;
   secrets: Pick<ReturnType<typeof secretService>, "remove">;
 };
 
