@@ -1312,6 +1312,126 @@ describe("AI connection router RPC", () => {
   });
 });
 
+describe("plugin availability notification RPC", () => {
+  it("advertises and invokes onPluginAvailabilityNotice when implemented", async () => {
+    const input = new PassThrough(), output = new PassThrough();
+    const reader = createInterface({ input: output });
+    const notice = {
+      companyId: "company-123",
+      issueId: "issue-123",
+      pluginName: "Linear",
+      email: "user@example.test",
+    };
+    let received: unknown;
+    const plugin = definePlugin({
+      async setup() {},
+      async onPluginAvailabilityNotice(params) {
+        received = params;
+        return { accepted: true };
+      },
+    });
+    const worker = startWorkerRpcHost({ plugin, stdin: input, stdout: output });
+    let sequence = 0;
+    const pending = new Map<string, (value: unknown) => void>();
+    reader.on("line", (line) => {
+      const response = parseMessage(line);
+      if (isJsonRpcResponse(response)) {
+        pending.get(String(response.id))?.(response);
+        pending.delete(String(response.id));
+      }
+    });
+    const call = (method: string, params: unknown) =>
+      new Promise<JsonRpcResponse>((resolve) => {
+        const id = String(++sequence);
+        pending.set(id, (value) => resolve(value as JsonRpcResponse));
+        input.write(serializeMessage(createRequest(method, params, id)));
+      });
+    try {
+      const initialized = await call("initialize", {
+        manifest: {
+          id: "fixture.notifier",
+          apiVersion: 1,
+          version: "1.0.0",
+          displayName: "Notifier",
+          description: "Fixture",
+          author: "Tests",
+          categories: ["automation"],
+          capabilities: ["plugin.availability.notify"],
+          entrypoints: {},
+        },
+        config: {},
+        databaseNamespace: null,
+      });
+      expect((initialized as { result: { supportedMethods: string[] } }).result.supportedMethods).toContain(
+        "notifyPluginAvailability",
+      );
+      expect((await call("notifyPluginAvailability", notice) as { result: unknown }).result).toEqual({
+        accepted: true,
+      });
+      expect(received).toEqual(notice);
+    } finally {
+      worker.stop();
+      reader.close();
+      input.destroy();
+      output.destroy();
+    }
+  });
+
+  it("omits notifyPluginAvailability and returns METHOD_NOT_IMPLEMENTED when not implemented", async () => {
+    const input = new PassThrough(), output = new PassThrough();
+    const reader = createInterface({ input: output });
+    const plugin = definePlugin({ async setup() {} });
+    const worker = startWorkerRpcHost({ plugin, stdin: input, stdout: output });
+    let sequence = 0;
+    const pending = new Map<string, (value: unknown) => void>();
+    reader.on("line", (line) => {
+      const response = parseMessage(line);
+      if (isJsonRpcResponse(response)) {
+        pending.get(String(response.id))?.(response);
+        pending.delete(String(response.id));
+      }
+    });
+    const call = (method: string, params: unknown) =>
+      new Promise<JsonRpcResponse>((resolve) => {
+        const id = String(++sequence);
+        pending.set(id, (value) => resolve(value as JsonRpcResponse));
+        input.write(serializeMessage(createRequest(method, params, id)));
+      });
+    try {
+      const initialized = await call("initialize", {
+        manifest: {
+          id: "fixture.bare",
+          apiVersion: 1,
+          version: "1.0.0",
+          displayName: "Bare",
+          description: "Fixture",
+          author: "Tests",
+          categories: ["automation"],
+          capabilities: ["ui.sidebar.register"],
+          entrypoints: {},
+        },
+        config: {},
+        databaseNamespace: null,
+      });
+      expect((initialized as { result: { supportedMethods: string[] } }).result.supportedMethods).not.toContain(
+        "notifyPluginAvailability",
+      );
+      const response = (await call("notifyPluginAvailability", {
+        companyId: "company-123",
+        issueId: "issue-123",
+        pluginName: "Linear",
+        email: "user@example.test",
+      })) as { error?: { code: number } };
+      expect(response.error?.code).toBe(PLUGIN_RPC_ERROR_CODES.METHOD_NOT_IMPLEMENTED);
+    } finally {
+      worker.stop();
+      reader.close();
+      input.destroy();
+      output.destroy();
+    }
+  });
+});
+
 describe("plugin connector RPC", () => {
   const connectorManifest = (tools: unknown) => ({ id: "fixture.connector", apiVersion: 1, version: "1.0.0", displayName: "Connector", description: "Fixture",
     author: "Tests", categories: ["connector"], capabilities: ["connectors.provide"], entrypoints: {},
@@ -1631,6 +1751,162 @@ describe("worker invocation stamp lifetime", () => {
       ]);
     } finally {
       probe.stop();
+    }
+  });
+});
+
+describe("worker resolveFastResponseRuntime RPC", () => {
+  it("advertises and dispatches resolveFastResponseRuntime when implemented", async () => {
+    expect(HOST_TO_WORKER_OPTIONAL_METHODS).toContain("resolveFastResponseRuntime");
+
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const lines = createInterface({ input: stdout });
+    const plugin = definePlugin({
+      async setup() {},
+      async onResolveFastResponseRuntime(params) {
+        if (params.companyId === "company-empty") return null;
+        return {
+          baseUrl: "https://gateway.example.test/v1/tenant/andrecomp-ai/v1",
+          apiKey: "pcai_gw_v1.payload.sig",
+          model: "fast",
+          sponsored: true,
+          headers: { "x-andrecomp-source": "fast-response" },
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        };
+      },
+    });
+    const worker = startWorkerRpcHost({ plugin, stdin, stdout });
+    let nextId = 1;
+    async function call(method: string, params: unknown) {
+      const id = `fr-${nextId++}`;
+      const response = new Promise<JsonRpcResponse>((resolve) => {
+        const handler = (line: string) => {
+          const message = parseMessage(line);
+          if (isJsonRpcResponse(message) && message.id === id) {
+            lines.off("line", handler);
+            resolve(message);
+          }
+        };
+        lines.on("line", handler);
+      });
+      stdin.write(serializeMessage(createRequest(method, params, id)));
+      return response;
+    }
+
+    try {
+      const initialized = await call("initialize", {
+        manifest: {
+          id: "test.ai-fast-response",
+          apiVersion: 1,
+          version: "1.0.0",
+          displayName: "AI Fast Response",
+          description: "Test",
+          author: "Tests",
+          categories: ["connector"],
+          capabilities: ["ai.providers.provide"],
+          entrypoints: { worker: "worker.js" },
+        },
+        config: {},
+        databaseNamespace: null,
+      });
+      expect(initialized).toMatchObject({
+        result: {
+          ok: true,
+          supportedMethods: expect.arrayContaining(["resolveFastResponseRuntime"]),
+        },
+      });
+
+      const resolved = await call("resolveFastResponseRuntime", {
+        companyId: "company-1",
+        purpose: "fast_response",
+      });
+      expect(resolved).toMatchObject({
+        result: {
+          baseUrl: "https://gateway.example.test/v1/tenant/andrecomp-ai/v1",
+          apiKey: "pcai_gw_v1.payload.sig",
+          model: "fast",
+          sponsored: true,
+          headers: { "x-andrecomp-source": "fast-response" },
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        },
+      });
+
+      const empty = await call("resolveFastResponseRuntime", {
+        companyId: "company-empty",
+        purpose: "fast_response",
+      });
+      expect(empty).toMatchObject({ result: null });
+    } finally {
+      worker.stop();
+      lines.close();
+      stdin.destroy();
+      stdout.destroy();
+    }
+  });
+
+  it("omits resolveFastResponseRuntime from supportedMethods and returns METHOD_NOT_IMPLEMENTED when omitted", async () => {
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const lines = createInterface({ input: stdout });
+    const plugin = definePlugin({
+      async setup() {},
+    });
+    const worker = startWorkerRpcHost({ plugin, stdin, stdout });
+    let nextId = 1;
+    async function call(method: string, params: unknown) {
+      const id = `fr-unimpl-${nextId++}`;
+      const response = new Promise<JsonRpcResponse>((resolve) => {
+        const handler = (line: string) => {
+          const message = parseMessage(line);
+          if (isJsonRpcResponse(message) && message.id === id) {
+            lines.off("line", handler);
+            resolve(message);
+          }
+        };
+        lines.on("line", handler);
+      });
+      stdin.write(serializeMessage(createRequest(method, params, id)));
+      return response;
+    }
+
+    try {
+      const initialized = await call("initialize", {
+        manifest: {
+          id: "test.ai-no-fast-response",
+          apiVersion: 1,
+          version: "1.0.0",
+          displayName: "AI No Fast Response",
+          description: "Test",
+          author: "Tests",
+          categories: ["connector"],
+          capabilities: ["ai.providers.provide"],
+          entrypoints: { worker: "worker.js" },
+        },
+        config: {},
+        databaseNamespace: null,
+      });
+      expect(initialized).toMatchObject({
+        result: {
+          ok: true,
+          supportedMethods: expect.not.arrayContaining(["resolveFastResponseRuntime"]),
+        },
+      });
+
+      const unimplemented = await call("resolveFastResponseRuntime", {
+        companyId: "company-1",
+        purpose: "fast_response",
+      });
+      expect(unimplemented).toMatchObject({
+        error: {
+          code: PLUGIN_RPC_ERROR_CODES.METHOD_NOT_IMPLEMENTED,
+        },
+      });
+    } finally {
+      worker.stop();
+      lines.close();
+      stdin.destroy();
+      stdout.destroy();
     }
   });
 });
