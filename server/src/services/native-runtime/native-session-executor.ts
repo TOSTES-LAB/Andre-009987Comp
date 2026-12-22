@@ -555,6 +555,115 @@ const nativeRunsDetachingForRestart = new Map<string, symbol>();
  * detaches it for another restart (its trace never finishes). */
 const nativeRunRecoveryFlushers = new Map<string, () => void>();
 
+const prefetchedPluginTaskDescriptions = new Map<
+  string,
+  { taskId: string; promise: Promise<PluginTaskDescription | undefined> }
+>();
+
+/** Pre-starts a read-only plugin task `describe` right after environment
+ * acquisition so it overlaps with `prepare_after_environment`, dispatch
+ * admission, and coordinator claim. Fail-closed: the consumer validates
+ * `taskId` and schema, and falls back to a fresh `describe` on any miss. */
+export function prefetchPluginTaskDescriptionForRun(
+  runId: string,
+  taskId: string,
+  promise: Promise<PluginTaskDescription | undefined>,
+): void {
+  const safePromise = promise.catch(() => undefined);
+  prefetchedPluginTaskDescriptions.set(runId, { taskId, promise: safePromise });
+}
+
+export function clearPrefetchedPluginTaskDescriptionForRun(runId: string): void {
+  prefetchedPluginTaskDescriptions.delete(runId);
+}
+
+function takePrefetchedPluginTaskDescriptionForRun(
+  runId: string,
+  expectedTaskId: string | undefined,
+): Promise<PluginTaskDescription | undefined> | undefined {
+  const entry = prefetchedPluginTaskDescriptions.get(runId);
+  if (!entry) return undefined;
+  prefetchedPluginTaskDescriptions.delete(runId);
+  if (!expectedTaskId || entry.taskId !== expectedTaskId) return undefined;
+  return entry.promise;
+}
+
+type PrefetchedLiveAppsTools = Awaited<ReturnType<typeof liveAppsForExecution>>;
+
+const prefetchedLiveAppsByRun = new Map<
+  string,
+  { digest: string; promise: Promise<PrefetchedLiveAppsTools> }
+>();
+
+function liveAppsPrefetchDigest(execution: NativeExecutionInput): string {
+  return [
+    execution.binding.companyId,
+    execution.binding.agentId,
+    execution.binding.issueId,
+    execution.binding.runId,
+    execution.provider.kind,
+    execution.task.workMode,
+    "runtimeContext" in execution ? execution.runtimeContext.aggregateDigest : "",
+    "homeMode" in execution ? String(execution.homeMode ?? "") : "",
+  ].join(":");
+}
+
+/** Pre-starts live-apps discovery (`liveAppsForExecution` + `discoverDirectTools`)
+ * once `runtime_selection` has finalized `nativeExecution`, overlapping catalog
+ * discovery with `dispatch_admission` and `native.coordinator.claim`. Any unused
+ * or mismatched entry is closed cleanly so gateway sessions never leak. */
+export function prefetchLiveAppsForRun(
+  runId: string,
+  db: Db,
+  execution: NativeExecutionInput,
+  options?: {
+    createTools?: (db: Db, execution: NativeExecutionInput) => Promise<PrefetchedLiveAppsTools>;
+  },
+): void {
+  if (!usesLiveApps(execution)) return;
+  clearPrefetchedLiveAppsForRun(runId);
+  const digest = liveAppsPrefetchDigest(execution);
+  const createTools = options?.createTools ?? liveAppsForExecution;
+  const promise = (async (): Promise<PrefetchedLiveAppsTools> => {
+    let tools: PrefetchedLiveAppsTools;
+    try {
+      tools = await createTools(db, execution);
+      if (!tools) return undefined;
+      await tools.discoverDirectTools?.();
+      return tools;
+    } catch {
+      tools?.close?.();
+      return undefined;
+    }
+  })();
+  prefetchedLiveAppsByRun.set(runId, { digest, promise });
+}
+
+export function clearPrefetchedLiveAppsForRun(runId: string): void {
+  const entry = prefetchedLiveAppsByRun.get(runId);
+  if (!entry) return;
+  prefetchedLiveAppsByRun.delete(runId);
+  void entry.promise.then((tools) => {
+    tools?.close?.();
+  }, () => undefined);
+}
+
+function takePrefetchedLiveAppsForRun(
+  runId: string,
+  execution: NativeExecutionInput,
+): Promise<PrefetchedLiveAppsTools> | undefined {
+  const entry = prefetchedLiveAppsByRun.get(runId);
+  if (!entry) return undefined;
+  prefetchedLiveAppsByRun.delete(runId);
+  if (entry.digest !== liveAppsPrefetchDigest(execution)) {
+    void entry.promise.then((tools) => {
+      tools?.close?.();
+    }, () => undefined);
+    return undefined;
+  }
+  return entry.promise;
+}
+
 // A restart must not cut authority rotation between archiving the previous
 // runner state and authenticating its replacement. Keep the startup owner
 // alive until onSession can detach it, or until startup itself has settled.
@@ -10972,7 +11081,8 @@ export function nativeSessionFailureDisposition(
     sourceFailureCode === PLUGIN_TASK_OPERATION_FAILED_CODE ||
     sourceFailureCode === PORTABLE_TASK_OWNERSHIP_UNVERIFIED_PREFIX ||
     sourceFailureCode === ANDRECOMP_RUNNER_ATTACHMENT_STAGING_NOT_AUTHORIZED ||
-    sourceFailureCode === ANDRECOMP_RUNNER_ATTACHMENT_STAGING_COUNT_DENIED;
+    sourceFailureCode === ANDRECOMP_RUNNER_ATTACHMENT_STAGING_COUNT_DENIED ||
+    sourceFailureCode === "dot_remote_workspace_access_unavailable";
   const permissionDeclined = sourceFailureCode === "native_permission_declined";
   const exhausted = permanentFailure || permissionDeclined || attempt >= 3;
   return {
@@ -11282,6 +11392,7 @@ function classifyNativeSessionFailure(
   | "runner_ingress_acquisition_failed"
   | "runner_ingress_startup_failed"
   | "local_runtime_api_listener_unavailable"
+  | "dot_remote_workspace_access_unavailable"
   | typeof NATIVE_PREDECESSOR_RETIREMENT_UNPROVEN_CODE
   | typeof NATIVE_FAILED_BEFORE_PROVIDER_TURN_CODE
   | typeof RUNNER_REVISION_MISMATCH_CODE
@@ -11291,6 +11402,7 @@ function classifyNativeSessionFailure(
   | typeof PLUGIN_TASK_OPERATION_UNAVAILABLE_CODE
   | typeof PORTABLE_TASK_OWNERSHIP_UNVERIFIED_PREFIX
   | NativeAttachmentStagingRefusalCode
+  | "configuration_incomplete"
   | "native_session_interrupted" {
   if (findNativePredecessorRetirementUnproven(error)) return NATIVE_PREDECESSOR_RETIREMENT_UNPROVEN_CODE;
   if (findNativeFailedBeforeProviderTurn(error)) return NATIVE_FAILED_BEFORE_PROVIDER_TURN_CODE;
@@ -11506,6 +11618,9 @@ function classifyNativeSessionFailure(
     return "local_runtime_api_listener_unavailable";
   }
   if (runnerIngressConnectionFailure(error)) return "runner_ingress_startup_failed";
+  if (/\bdot_remote_workspace_access_unavailable\b/.test(message)) {
+    return "dot_remote_workspace_access_unavailable";
+  }
   if (sandboxProviderFailureLabel(error).label === "sandbox_not_running") {
     return "provider_transport_failed";
   }
@@ -11654,6 +11769,7 @@ export async function nativeProviderRecoveryEvidence(input: {
     NATIVE_PROVIDER_STARTUP_REJECTED,
     "provider_session_open_timeout",
     "local_runtime_api_listener_unavailable",
+    "dot_remote_workspace_access_unavailable",
   ]).has(input.sourceFailureCode)
     || input.sourceFailureCode === "runner_remote_provider_verification_unavailable" && !!input.bootstrap
     || (input.sourceFailureCode === "runner_ingress_startup_failed"
@@ -14837,7 +14953,12 @@ async function executeAndrecompNativeSessionAttempt(
     const checkWarmAppCatalog = () =>
       timeController("warm_app_catalog", async () => {
         const run = async () => {
-          const nextApps = await liveAppsForExecution(input.db, input.execution);
+          const prefetched = !input.restartRecovery
+            ? takePrefetchedLiveAppsForRun(input.execution.binding.runId, input.execution)
+            : undefined;
+          const nextApps =
+            (prefetched ? await prefetched : undefined) ??
+            await liveAppsForExecution(input.db, input.execution);
           return warmApps.matches(previousWarmApps, nextApps);
         };
         return executionContext ? executionContext.wait(run) : run();
@@ -16810,6 +16931,8 @@ async function executeAndrecompNativeSessionAttempt(
                     ? RUNNER_TASK_ADMISSION_REJECTED_ACTION
                   : sourceFailureCode === "runner_ingress_access_rejected"
                     ? "The computer provider rejected access. Restore the environment's credentials or permissions before retrying. Automatic retries are stopped."
+                  : sourceFailureCode === "dot_remote_workspace_access_unavailable"
+                    ? "OpenAI Dot workspace access is unsupported on remote or sandbox environments. Disable \"Workspace files and commands\" in the agent's settings or assign a local environment before retrying. Automatic retries are stopped."
                   : sourceFailureCode === NATIVE_SANDBOX_DISK_FULL
                     ? NATIVE_SANDBOX_DISK_FULL_ACTION
                   : sourceFailureCode === NATIVE_RUN_PAYLOAD_TOO_LARGE
@@ -20554,6 +20677,21 @@ async function createRunnerdBackendWithinSessionClaim(
       (reason): PromiseSettledResult<T> => ({ status: "rejected", reason }),
     );
   let pluginTaskPrefetchCancelled = false;
+  const expectedSandboxTaskId =
+    remoteTarget?.transport === "sandbox"
+      ? remoteTarget.sandboxLeaseAcquisition?.providerLeaseId
+      : undefined;
+  const earlyPrefetchedPluginTaskDescription =
+    canPrefetchPluginTaskReads &&
+    pluginTask &&
+    !needsResumedStopBeforeDescribe &&
+    !hasMatchingPriorDescription &&
+    !input.restartRecovery
+      ? takePrefetchedPluginTaskDescriptionForRun(
+          input.execution.binding.runId,
+          expectedSandboxTaskId,
+        )
+      : undefined;
   const shouldPrefetchPluginTaskDescription = Boolean(
     canPrefetchPluginTaskReads && pluginTask && (needsResumedStopBeforeDescribe || !hasMatchingPriorDescription),
   );
@@ -20578,8 +20716,19 @@ async function createRunnerdBackendWithinSessionClaim(
           if (pluginTaskPrefetchCancelled || !stoppedCleanly) return undefined;
         }
         if (pluginTaskPrefetchCancelled) return undefined;
-        return timeController("plugin_task_describe", async () =>
-          environmentTaskResultSchema.parse(await pluginTask!({ kind: "describe" })));
+        return timeController("plugin_task_describe", async () => {
+          if (earlyPrefetchedPluginTaskDescription) {
+            const prefetched = await earlyPrefetchedPluginTaskDescription;
+            if (
+              prefetched &&
+              expectedSandboxTaskId &&
+              prefetched.taskId === expectedSandboxTaskId
+            ) {
+              return environmentTaskResultSchema.parse(prefetched);
+            }
+          }
+          return environmentTaskResultSchema.parse(await pluginTask!({ kind: "describe" }));
+        });
       }))
     : undefined;
   const pluginTaskResumeFromPromise = canPrefetchPluginResume && prefetchedPluginPrior && remoteTarget?.leaseId
@@ -20660,8 +20809,20 @@ async function createRunnerdBackendWithinSessionClaim(
         )),
     reviewRunPromise,
     Promise.resolve().then(() => usesLiveApps(input.execution)
-      ? input.takeWarmAppTools?.() ?? instructionRehydrate.then(() =>
-          timeController("assigned_mcp", () => liveAppsForExecution(input.db, input.execution)))
+      ? input.takeWarmAppTools?.() ?? (() => {
+          const prefetchedLiveApps = !input.restartRecovery
+            ? takePrefetchedLiveAppsForRun(input.execution.binding.runId, input.execution)
+            : undefined;
+          return instructionRehydrate.then(() =>
+            timeController("assigned_mcp", async () => {
+              if (prefetchedLiveApps) {
+                const prefetched = await prefetchedLiveApps;
+                if (prefetched) return prefetched;
+              }
+              return liveAppsForExecution(input.db, input.execution);
+            }),
+          );
+        })()
       : !firstPartyOnly && !museRuntime && assignedMcpUrl && assignedMcpToken
       ? timeController("assigned_mcp", () => withToolDiscoveryScope(
         input.db,

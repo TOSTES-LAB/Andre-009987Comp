@@ -164,6 +164,20 @@ other harness uses one turn at a time, whatever lifecycle the agent has saved.
 - The field is absent when the environment does not run Andrecomp Runner tasks
   through a plugin. The agent's saved lifecycle then applies as usual.
 
+### OpenAI Dot workspace access
+
+OpenAI Dot (`adapterType: "andrecomp_runner"`, `adapterConfig.provider: "openai_dot"`)
+supports `adapterConfig.dotWorkspaceAccess: true` only on local non-sandbox
+environments. Create, hire, update, and configuration rollback check
+`dotWorkspaceAccess` against the agent's target environment (the agent's
+`defaultEnvironmentId`, or the instance default when it has none, as well as
+managed-only and Kubernetes execution policies):
+
+- Enabling `dotWorkspaceAccess: true` on a managed-only instance, a
+  Kubernetes-forced instance, or a non-local environment (`sandbox`, `ssh`,
+  or `plugin`) fails with `422` and `details.code` set to `dot_workspace`.
+- Local non-sandbox Dot agents keep `dotWorkspaceAccess: true` support.
+
 ## Pause Agent
 
 ```
@@ -223,12 +237,16 @@ Asynchronously warms the caller's agent-scoped runtime snapshot (`WarmTurnPrepar
 ```json
 {
   "source": "composer",
-  "previousAgentId": "00000000-0000-4000-8000-000000000001"
+  "previousAgentId": "00000000-0000-4000-8000-000000000001",
+  "projectId": "00000000-0000-4000-8000-000000000002",
+  "mentionedSkillKeys": ["company/deploy-checklist"]
 }
 ```
 
 - `source` (`"composer" | "onboarding"`, optional, default `"composer"`): Selects the matching default new-issue snapshot scope (`manual` vs `onboarding_first_task`).
 - `previousAgentId` (UUID, optional): Cancels any in-flight pre-warm for the previously selected agent for the same `(companyId, userId)` immediately, even when the new target agent is skipped as non-invokable.
+- `projectId` (UUID or `null`, optional): Scopes the pre-warmed runtime snapshot and plugin task describe cache to the specified project. Returns `404` if the project does not exist in the agent's company.
+- `mentionedSkillKeys` (string array, optional, max 20 keys, max 160 chars each): Pre-materializes the referenced company skill bundles into the server skill asset cache (strictly read-only on DB issue/run state). Changing `projectId` or the sorted set of `mentionedSkillKeys` cancels any stale in-flight pre-warm for the same agent and triggers a new pre-warm for the updated scope.
 - Unknown properties or invalid values return `400`.
 
 **Response (`202 Accepted`):**

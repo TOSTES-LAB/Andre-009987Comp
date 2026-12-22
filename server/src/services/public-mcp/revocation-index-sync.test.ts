@@ -11,6 +11,10 @@ import type { McpRevocationIndexReceipt, McpRevocationIndexRequest } from "./rev
 
 const managed=vi.hoisted(()=>({value:null as {stackId:string;canonicalOrigin:string}|null}));
 vi.mock("../cloud-runtime-identity.js",()=>({getCloudRuntimeIdentity:()=>managed.value}));
+vi.mock("../cloud-stack-jws.js",async importOriginal=>{
+  const actual=await importOriginal<typeof import("../cloud-stack-jws.js")>();
+  return{...actual,cloudStackAuthConfigFromEnv:()=>undefined,createCloudStackJwsClient:vi.fn()};
+});
 vi.mock("../andrecomp-cloud-connector.js",async importOriginal=>{
   const actual=await importOriginal<typeof import("../andrecomp-cloud-connector.js")>();
   return{...actual,andrecompCloudConnectorConfigFromEnv:()=>undefined,createAndrecompCloudConnector:vi.fn()};
