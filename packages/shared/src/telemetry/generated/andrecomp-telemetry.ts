@@ -11,7 +11,7 @@ agent_role: ("ceo" | "cto" | "cmo" | "cfo" | "security" | "engineer" | "designer
 }
 
 export interface AndrecompAgentTaskCompletedDimensions {
-adapter_type: ("process" | "http" | "acpx_local" | "claude_local" | "codex_local" | "cursor_cloud" | "gemini_local" | "hermes_gateway" | "hermes_local" | "opencode_local" | "pi_local" | "cursor" | "openclaw_gateway" | "grok_local" | "kimi_local" | "antigravity_runtime" | "copilot_runtime" | "aws_agentcore" | "claude_managed" | "grok_bot" | "muse" | "openai_dot" | "other")
+adapter_type: ("process" | "http" | "acpx_local" | "claude_local" | "codex_local" | "cursor_cloud" | "gemini_local" | "hermes_gateway" | "hermes_local" | "opencode_local" | "pi_local" | "cursor" | "openclaw_gateway" | "grok_local" | "kimi_local" | "antigravity_runtime" | "copilot_runtime" | "aws_agentcore" | "azure_foundry" | "claude_managed" | "grok_bot" | "muse" | "openai_dot" | "other")
 agent_id: string
 agent_role: ("ceo" | "cto" | "cmo" | "cfo" | "security" | "engineer" | "designer" | "pm" | "qa" | "devops" | "researcher" | "general" | "other")
 model?: string
@@ -19,7 +19,7 @@ task_id?: string
 }
 
 export interface AndrecompAgentTaskRunDimensions {
-adapter_type?: ("process" | "http" | "acpx_local" | "claude_local" | "codex_local" | "cursor_cloud" | "gemini_local" | "hermes_gateway" | "hermes_local" | "opencode_local" | "pi_local" | "cursor" | "openclaw_gateway" | "grok_local" | "kimi_local" | "antigravity_runtime" | "copilot_runtime" | "aws_agentcore" | "claude_managed" | "grok_bot" | "muse" | "openai_dot" | "other")
+adapter_type?: ("process" | "http" | "acpx_local" | "claude_local" | "codex_local" | "cursor_cloud" | "gemini_local" | "hermes_gateway" | "hermes_local" | "opencode_local" | "pi_local" | "cursor" | "openclaw_gateway" | "grok_local" | "kimi_local" | "antigravity_runtime" | "copilot_runtime" | "aws_agentcore" | "azure_foundry" | "claude_managed" | "grok_bot" | "muse" | "openai_dot" | "other")
 agent_id: string
 agent_role?: ("ceo" | "cto" | "cmo" | "cfo" | "security" | "engineer" | "designer" | "pm" | "qa" | "devops" | "researcher" | "general" | "other")
 model?: string
@@ -443,6 +443,7 @@ export const ANDRECOMP_ENUM_DESCRIPTIONS = {
       "antigravity_runtime": "Agent runs Google Antigravity through the Andrecomp runner.",
       "copilot_runtime": "Agent runs GitHub Copilot through the Andrecomp runner.",
       "aws_agentcore": "Agent runs on AWS Bedrock AgentCore through the Andrecomp runner.",
+      "azure_foundry": "Agent runs on Microsoft Foundry through the Andrecomp runner.",
       "claude_managed": "Agent runs on Claude Managed Agents through the Andrecomp runner.",
       "grok_bot": "Agent runs as Grok Bot through the Andrecomp runner.",
       "muse": "Agent runs Muse through the Andrecomp runner.",
@@ -485,6 +486,7 @@ export const ANDRECOMP_ENUM_DESCRIPTIONS = {
       "antigravity_runtime": "Agent runs Google Antigravity through the Andrecomp runner.",
       "copilot_runtime": "Agent runs GitHub Copilot through the Andrecomp runner.",
       "aws_agentcore": "Agent runs on AWS Bedrock AgentCore through the Andrecomp runner.",
+      "azure_foundry": "Agent runs on Microsoft Foundry through the Andrecomp runner.",
       "claude_managed": "Agent runs on Claude Managed Agents through the Andrecomp runner.",
       "grok_bot": "Agent runs as Grok Bot through the Andrecomp runner.",
       "muse": "Agent runs Muse through the Andrecomp runner.",

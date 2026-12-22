@@ -66,6 +66,11 @@ export interface BundledPluginCatalogEntry {
  */
 export const BUNDLED_PLUGIN_CATALOG: readonly BundledPluginCatalogEntry[] = [
   {
+    key: "azure-foundry",
+    pluginKey: "andrecomp.azure-foundry-sandbox-provider",
+    relativePath: "sandbox-providers/azure-foundry",
+  },
+  {
     key: "boxd",
     pluginKey: "andrecomp.boxd-sandbox-provider",
     relativePath: "sandbox-providers/boxd",

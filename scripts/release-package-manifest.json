@@ -125,6 +125,11 @@
     "publishFromCi": true
   },
   {
+    "dir": "packages/plugins/sandbox-providers/azure-foundry",
+    "name": "@andrecomp/plugin-azure-foundry",
+    "publishFromCi": false
+  },
+  {
     "dir": "packages/plugins/sandbox-providers/boxd",
     "name": "@andrecomp/plugin-boxd",
     "publishFromCi": true

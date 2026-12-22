@@ -198,18 +198,16 @@ describe("Standard image remote provider pack", () => {
     expect(production.match(/^COPY .*--from=runner-provider-pack .*$/gm)).toEqual([
       "COPY --link --chown=0:0 --from=runner-provider-pack /provider-pack-large/ /opt/andrecomp-runner/provider-pack/",
       "COPY --link --chown=0:0 --from=runner-provider-pack /provider-pack-archives-stable/ /opt/andrecomp-runner/",
-      "COPY --chown=0:0 --from=runner-provider-pack /provider-pack /opt/andrecomp-runner/provider-pack",
-      "COPY --chown=0:0 --from=runner-provider-pack /provider-pack-transport/ /opt/andrecomp-runner/",
+      "COPY --link --chown=0:0 --from=runner-provider-pack /provider-pack /opt/andrecomp-runner/provider-pack",
+      "COPY --link --chown=0:0 --from=runner-provider-pack /provider-pack-transport/ /opt/andrecomp-runner/",
     ]);
     expect(production).toContain("--from=runner-provider-pack /provider-pack /opt/andrecomp-runner/provider-pack");
     expect(production).not.toContain("--chown=node:node --from=runner-provider-pack");
-    // Modes are granted in the layer that writes the pack. A recursive chmod
-    // after the COPY duplicates every changed file into another image layer.
     expect(runner).toMatch(/build-provider-pack\.mjs \/out\/provider-pack;[\s\S]*chmod -R a\+rX \/out;/);
     expect(pack).not.toContain("chmod");
     expect(production).not.toMatch(/chmod -R [^\n]*\/opt\/andrecomp-runner\/provider-pack/);
-    expect(production).toContain("gosu 65534:65534 node");
-    expect(production).toContain("Object.values(manifest.payload.artifacts)");
+    expect(pack).toContain("gosu 65534:65534 node");
+    expect(pack).toContain("Object.values(manifest.payload.artifacts)");
     expect(production).toContain("ANDRECOMP_RUNNER_REMOTE_PROVIDER_PACK_PATH=/opt/andrecomp-runner/provider-pack");
     expect(workflow).toMatch(/^\s*target: production$/m);
     expect(dockerfile).not.toContain("provision-grok.mjs");

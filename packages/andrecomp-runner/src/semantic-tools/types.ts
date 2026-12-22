@@ -140,6 +140,7 @@ export interface CapabilitySemanticScenarioPolicy {
   readonly allowOperations?: readonly CapabilitySemanticOperationId[];
   readonly denyOperations?: readonly CapabilitySemanticOperationId[];
   readonly allowedInteractionKinds?: readonly CapabilityInteractionKind[];
+  readonly enableInteractiveDecisionViews?: boolean;
   readonly enableGenericApiRequest?: boolean;
 }
 
@@ -263,6 +264,7 @@ export interface AndrecompSemanticRunContext {
   readonly policy?: {
     readonly deniedOperationIds?: readonly AndrecompSemanticActionId[];
     readonly allowedInteractionKinds?: readonly string[];
+    readonly enableInteractiveDecisionViews?: boolean;
   };
 }
 

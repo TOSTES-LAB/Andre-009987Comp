@@ -78,3 +78,48 @@ export function createSanitizedAwsAgentCoreEnvironment(
   }
   return result;
 }
+
+/**
+ * Builds the sanitized environment visible to runnerd for Microsoft Foundry
+ * hired custom application agents. Only the transient Foundry credential and
+ * optional run-scoped Andrecomp MCP callback binding enter the process env;
+ * neither is ever written into managed-provider-state.json.
+ */
+export function createSanitizedAzureFoundryEnvironment(
+  environment: NodeJS.ProcessEnv | undefined,
+  isolatedHome: string,
+): NodeJS.ProcessEnv {
+  const source = environment ?? process.env;
+  const result: NodeJS.ProcessEnv = { HOME: isolatedHome };
+  for (const key of [
+    "PATH",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "RUST_BACKTRACE",
+    "AZURE_FOUNDRY_BEARER_TOKEN",
+    "AZURE_FOUNDRY_AUTH_MODE",
+    "AZURE_FOUNDRY_TOKEN_REFRESH_URL",
+    "AZURE_FOUNDRY_TOKEN_REFRESH_BEARER",
+    "AZURE_FOUNDRY_TOKEN_EXPIRES_AT_UNIX",
+    "ANDRECOMP_FOUNDRY_MCP_URL",
+    "ANDRECOMP_FOUNDRY_MCP_BEARER_TOKEN",
+    "ANDRECOMP_ALLOW_LOOPBACK_FOUNDRY_ENDPOINT",
+  ] as const) {
+    if (typeof source[key] === "string") result[key] = source[key];
+  }
+  return result;
+}

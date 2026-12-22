@@ -1,5 +1,11 @@
 import { resolveGrokDisableWebSearch } from "../../vendor/andrecomp-runner/index.js";
 import { agentHarnessType, normalizeClaudeRunnerOptions } from "@andrecomp/shared";
+import {
+  buildAzureFoundryNativeProviderInput,
+  parseAzureFoundryProviderProfile,
+  type AzureFoundryRunnerNativeProviderInput,
+  type AzureFoundryRunnerProviderProfile,
+} from "./azure-foundry-profile.js";
 import { resolveClaudeEffort, resolveGrokEffort, resolveQualifiedAcpxProfile } from "../../vendor/andrecomp-runner/index.js";
 import {
   isAndrecompRunnerProvider,
@@ -82,6 +88,7 @@ export type AndrecompRunnerProviderProfile =
       model: string | null;
       maxEstimatedSessionCostUsd: number | null;
     }
+  | AzureFoundryRunnerProviderProfile
   | {
       provider: "acpx";
       backend: "acpx_runtime";
@@ -147,6 +154,7 @@ export type AndrecompRunnerNativeProviderInput =
         timeoutSeconds: number;
       };
     }
+  | AzureFoundryRunnerNativeProviderInput
   | {
       provider: "acpx";
       model: string;
@@ -615,6 +623,12 @@ export function resolveAndrecompRunnerProviderProfile(
     };
   }
 
+  if (candidate === "azure_foundry") {
+    return parseAzureFoundryProviderProfile(config, (code, message) => {
+      throw new AndrecompRunnerProviderProfileError(code, message);
+    });
+  }
+
   const acpxAgent = config.acpxAgent ?? "claude";
   if (acpxAgent === "copilot" && (!model || ["auto", "default"].includes(model.toLowerCase()))) {
     throw new AndrecompRunnerProviderProfileError("andrecomp_runner_acpx_model_required", "GitHub Copilot requires an explicit model ID; there is no default model.");
@@ -745,6 +759,10 @@ export function resolveAndrecompRunnerNativeProviderInput(input: {
     id: string;
     profileKey: string;
     configuration: Record<string, unknown>;
+  } | null;
+  azureFoundryConnection?: {
+    id: string;
+    projectEndpoint: string;
   } | null;
 }): AndrecompRunnerNativeProviderInput {
   const config = asRecord(input.adapterConfig);
@@ -938,29 +956,16 @@ export function resolveAndrecompRunnerNativeProviderInput(input: {
       },
       maxEstimatedSessionCostUsd,
       invocationLimits: {
-        maxIterations: boundedPositiveInteger(
-          config.maxIterations,
-          8,
-          8,
-          "andrecomp_runner_aws_agentcore_max_iterations_invalid",
-          "AWS AgentCore maxIterations",
-        ),
-        maxOutputTokens: boundedPositiveInteger(
-          config.maxOutputTokens,
-          4_096,
-          4_096,
-          "andrecomp_runner_aws_agentcore_max_output_tokens_invalid",
-          "AWS AgentCore maxOutputTokens",
-        ),
-        timeoutSeconds: boundedPositiveInteger(
-          config.timeoutSeconds,
-          300,
-          300,
-          "andrecomp_runner_aws_agentcore_timeout_invalid",
-          "AWS AgentCore timeoutSeconds",
-        ),
+        maxIterations: boundedPositiveInteger(config.maxIterations, 8, 8, "andrecomp_runner_aws_agentcore_max_iterations_invalid", "AWS AgentCore maxIterations"),
+        maxOutputTokens: boundedPositiveInteger(config.maxOutputTokens, 4_096, 4_096, "andrecomp_runner_aws_agentcore_max_output_tokens_invalid", "AWS AgentCore maxOutputTokens"),
+        timeoutSeconds: boundedPositiveInteger(config.timeoutSeconds, 300, 300, "andrecomp_runner_aws_agentcore_timeout_invalid", "AWS AgentCore timeoutSeconds"),
       },
     };
+  }
+  if (profile.provider === "azure_foundry") {
+    return buildAzureFoundryNativeProviderInput(profile, input.azureFoundryConnection, (code, message) => {
+      throw new AndrecompRunnerProviderProfileError(code, message);
+    });
   }
   const effort = config.modelReasoningEffort ?? config.reasoningEffort ?? config.effort;
   const allowedEfforts = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
