@@ -7,6 +7,7 @@ import { grokRoutineService } from "../services/grok-bot/routine.js";
 import { assertNoExternalOverlap, withExternalAdmissionGuard } from "../modules/external-agents/admission.js";
 import { accessService } from "../services/access.js";
 import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { createPublicMcpTransfers } from "../services/public-mcp/file-transfers.js";
 import { issueService } from "../services/issues.js";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -1459,6 +1460,59 @@ describe("durable Dot Runner integration", () => {
     await f.events.unsubscribe(f.principal, f.subscription); await f.events.stop();
   }, 30000);
 
+  it("checks the Grok controller in one read and rechecks the lease after waiting for the issue lock", async () => {
+    const f = await fixture({ provider: "grok_bot" }), { run, assignment } = await offeredWork(f);
+    const [issue] = await db.insert(issues).values({ companyId: f.company.id, title: "Current controller task",
+      assigneeAgentId: f.agent.id, executionRunId: run.id, status: "in_progress" }).returning({ id: issues.id });
+    const issueId = issue!.id;
+    await db.update(heartbeatRuns).set({ status: "running", runtimeMode: "native", nativeIssueId: issueId,
+      nativeSessionId: assignment.normalizedSessionId }).where(eq(heartbeatRuns.id, run.id));
+    await db.insert(nativeRunFinalizations).values({ runId: run.id, companyId: f.company.id, issueId,
+      phase: "observed", controllerGeneration: assignment.controllerGeneration, leaseExpiresAt: new Date(Date.now() + 60_000) });
+    const databaseUrl = externalUrl ?? temporary.connectionString;
+    const meteredDb = createDb(databaseUrl);
+    const meter = meterDatabaseStatements(meteredDb, databaseUrl);
+    const requestId = randomUUID();
+    try {
+      meter.startLog();
+      await expect(dotRunnerBroker(meteredDb).operation(f.principal, assignment.id, requestId, "accept", {}))
+        .resolves.toMatchObject({ status: "pending", requestId });
+      const admission = meter.stopLog().filter(statement => statement.inTransaction);
+
+      const expiredRequestId = randomUUID();
+      let expiredOperation: Promise<unknown> | undefined;
+      await db.transaction(async tx => {
+        await tx.select({ id: issues.id }).from(issues).where(eq(issues.id, issueId)).for("update");
+        const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+        expiredOperation = f.broker.operation(f.principal, assignment.id, expiredRequestId, "accept", {})
+          .then(result => ({ result }), error => ({ error }));
+        await vi.waitFor(async () => {
+          const [state] = await db.execute<{ waiting: boolean }>(sql`select exists (
+            select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock'
+              and query ilike '%issues%' and ${holder!.pid}=any(pg_blocking_pids(pid))
+          ) as waiting`);
+          expect(state?.waiting).toBe(true);
+        }, { timeout: 5_000, interval: 20 });
+        await tx.update(nativeRunFinalizations).set({ leaseExpiresAt: new Date(0) }).where(eq(nativeRunFinalizations.runId, run.id));
+      });
+      expect(await expiredOperation).toMatchObject({ error: { message: "Native controller no longer owns this exact assignment." } });
+      expect(await db.select({ requestId: dotRunnerOperations.requestId }).from(dotRunnerOperations)
+        .where(eq(dotRunnerOperations.assignmentId, assignment.id))).toEqual([{ requestId }]);
+
+      const assignmentLock = admission.findIndex(statement => /from "?dot_runner_assignments"?\s+where.*for update/i.test(statement.sql));
+      expect(assignmentLock).toBeGreaterThanOrEqual(0);
+      const receiptLookup = admission.findIndex(statement => /from "?dot_runner_operations"?\s+where.*request_id/i.test(statement.sql));
+      expect(receiptLookup).toBeGreaterThan(assignmentLock);
+      const controllerReads = admission.slice(assignmentLock + 1, receiptLookup).map(statement => statement.sql);
+      expect(controllerReads).toHaveLength(1);
+      expect(controllerReads[0]).toMatch(/from "heartbeat_runs" inner join "native_run_finalizations".*left join "issues"/i);
+    } finally {
+      meter.uninstall();
+      await meteredDb.$client.end({ timeout: 1 });
+      await f.events.stop();
+    }
+  }, 30_000);
+
   it("verifies reconnects and wakes the same outstanding assignment after exhausted delivery", async () => {
     const f = await fixture();
     const { assignment } = await offeredWork(f);
@@ -1693,6 +1747,35 @@ describe("durable Dot Runner integration", () => {
     return Object.assign(call, { send });
   }
 
+  function holdGrokOperation(requestId: string) {
+    let forwarded = false;
+    let disconnected = false;
+    const release = Promise.withResolvers<void>();
+    const realBroker = dotBrokerModule.dotRunnerBroker;
+    const barrier = vi.spyOn(dotBrokerModule, "dotRunnerBroker").mockImplementation((...args) => {
+      const broker = realBroker(...args);
+      return { ...broker, port: execution => {
+        const port = broker.port(execution);
+        return { ...port, attach: async (send, revoke, checkpoint, isRunnerConnected) => port.attach(async operation => {
+          if (operation.requestId === requestId) {
+            forwarded = true;
+            await release.promise;
+          }
+          return send(operation);
+        }, revoke, checkpoint, () => !disconnected && isRunnerConnected?.() === true) };
+      } };
+    });
+    return {
+      waitForForward: (timeout = 4_000) => vi.waitFor(() => expect(forwarded).toBe(true), { timeout }),
+      setDisconnected: (value: boolean) => { disconnected = value; },
+      release: release.resolve,
+      close: () => {
+        release.resolve();
+        barrier.mockRestore();
+      },
+    };
+  }
+
   async function receiveGrokOffer(f: Awaited<ReturnType<typeof fixture>>, assignmentId: string, call: ReturnType<typeof grokTestClient>) {
     const wakes: Array<{ bindingId: string; bindingGeneration: number; correlationId: string }> = [];
     const sender = grokRoutineService(db, async (_credentials, wake) => {
@@ -1716,7 +1799,11 @@ describe("durable Dot Runner integration", () => {
     return { work, acknowledge };
   }
 
-  async function startGrokChatAssignment(prompt: string, origin: "andrecomp" | "grok" | "task" = "andrecomp") {
+  async function startGrokChatAssignment(
+    prompt: string,
+    origin: "andrecomp" | "grok" | "task" = "andrecomp",
+    acceptId = randomUUID(),
+  ) {
     const f = await fixture({ provider: "grok_bot" });
     const heartbeat = heartbeatService(db);
     dotRunnerBroker(db, { heartbeat });
@@ -1805,21 +1892,59 @@ describe("durable Dot Runner integration", () => {
       }
       const assignmentId = assignment.id;
       const status = (requestId: string) => call("andrecomp_grok_operation_status", { assignmentId, requestId });
-      const acceptId = randomUUID();
-      await call("andrecomp_grok_accept", { assignmentId, requestId: acceptId });
-      await vi.waitFor(async () => expect(await status(acceptId)).toMatchObject({ status: "accepted" }));
+      const acceptance = await call("andrecomp_grok_accept", { assignmentId, requestId: acceptId });
+      if (acceptance.status !== "accepted") {
+        await vi.waitFor(async () => expect(await status(acceptId)).toMatchObject({ status: "accepted" }));
+      }
 
-      return { f, heartbeat, issueId, assignment, assignmentId, call, status, work, close };
+      return { f, heartbeat, issueId, assignment, assignmentId, acceptance, call, status, work, close };
     } catch (error) {
       await close();
       throw error;
     }
   }
 
+  it("returns a delayed Grok acceptance in one connected call without a pending receipt", async () => {
+    const acceptId = randomUUID();
+    const held = holdGrokOperation(acceptId);
+    try {
+      const [started, waiter] = await Promise.allSettled([
+        startGrokChatAssignment("What is 31 plus 14?", "andrecomp", acceptId),
+        (async () => {
+          try {
+            await held.waitForForward(15_000);
+            await delay(2_000); // test-budget:allow-sleep: Keep the real Runner beyond the short operation deadline.
+          } finally {
+            held.release();
+          }
+        })(),
+      ]);
+      if (started.status === "rejected") throw started.reason;
+      const chat = started.value;
+      try {
+        if (waiter.status === "rejected") throw waiter.reason;
+        expect(chat.acceptance).toMatchObject({ status: "accepted" });
+        expect(await db.select({ pending: dotRunnerOperations.pendingReturnedAt })
+          .from(dotRunnerOperations).where(and(eq(dotRunnerOperations.assignmentId, chat.assignmentId),
+            eq(dotRunnerOperations.requestId, acceptId)))).toEqual([{ pending: null }]);
+      } finally {
+        await chat.close();
+      }
+    } finally {
+      held.close();
+    }
+  }, 30_000);
+
   it("publishes one exact ordinary task comment from the accepted Grok finish summary", async () => {
     const answer = "17 + 25 = 42";
     const prompt = `Post exactly one task comment with this one line: ${answer}. Mark the task Done.`;
-    const { f, heartbeat, issueId, assignment, assignmentId, call, status, work, close } = await startGrokChatAssignment(prompt, "task");
+    const reportId = randomUUID();
+    const heldReport = holdGrokOperation(reportId);
+    const { f, heartbeat, issueId, assignment, assignmentId, call, status, work, close } =
+      await startGrokChatAssignment(prompt, "task").catch(error => {
+        heldReport.close();
+        throw error;
+      });
     try {
       expect(work.assignmentInstructions).toMatch(/one exact task comment.*andrecomp_finish summary/i);
       expect(work.assignmentInstructions).toMatch(/report_progress.*earlier comment/i);
@@ -1831,7 +1956,6 @@ describe("durable Dot Runner integration", () => {
         .from(issueComments).where(and(eq(issueComments.issueId, issueId), eq(issueComments.authorAgentId, f.agent.id)));
       expect(await comments()).toEqual([]);
       expect(await issueService(db).getById(issueId)).toMatchObject({ conversationAgentId: null, conversationUserId: null });
-      const reportId = randomUUID();
       const report = {
         reportedWorkDisposition: "done", summary: answer,
         completionClaim: {
@@ -1843,21 +1967,31 @@ describe("durable Dot Runner integration", () => {
         },
         evidence: [], verification: [],
       };
-      await call("andrecomp_grok_tool", { assignmentId, requestId: reportId, name: "andrecomp_finish", arguments: report });
-      await vi.waitFor(async () => expect(await status(reportId)).toMatchObject({ status: "completed", isError: false,
-        result: { completionReport: { summary: answer, evidence: [] } },
-      }));
-      expect(await comments()).toEqual([]);
-      expect((await issueService(db).getById(issueId))?.status).not.toBe("done");
       const finishId = randomUUID();
-      expect(await call("andrecomp_grok_finish", { assignmentId, requestId: finishId, reportRequestId: reportId,
-        report: { name: "andrecomp_finish", arguments: report },
-      })).toMatchObject({ phase: "finish" });
+      const [inlineResult] = await Promise.all([
+        call("andrecomp_grok_finish", { assignmentId, requestId: finishId, reportRequestId: reportId,
+          report: { name: "andrecomp_finish", arguments: report },
+        }),
+        (async () => {
+          try {
+            await heldReport.waitForForward();
+            await delay(2_000); // test-budget:allow-sleep: Cross the old real broker deadline while the Runner report stays in flight.
+            expect(await comments()).toEqual([]);
+            expect((await issueService(db).getById(issueId))?.status).not.toBe("done");
+          } finally {
+            heldReport.release();
+          }
+        })(),
+      ]);
+      expect(inlineResult).toMatchObject({ phase: "finish" });
       await vi.waitFor(async () => {
-        expect(await status(finishId)).toMatchObject({ status: "completed" });
         expect(await issueService(db).getById(issueId)).toMatchObject({ status: "done" });
         expect(await comments()).toMatchObject([{ body: answer, runId: assignment.runId }]);
       }, { timeout: 8_000 });
+      expect(await status(reportId)).toMatchObject({ status: "completed", isError: false,
+        result: { completionReport: { summary: answer, evidence: [] } },
+      });
+      expect(await status(finishId)).toMatchObject({ status: "completed" });
       await heartbeat.waitForRunExecutionDrain(assignment.runId);
       const published = await comments();
       expect(await heartbeat.getRun(assignment.runId)).toMatchObject({ status: "succeeded", resultJson: {
@@ -1869,6 +2003,7 @@ describe("durable Dot Runner integration", () => {
       await finalizeNativeRun({ db, runId: assignment.runId, workspaceFinalizeStatus: "succeeded", projectRunStatus: true });
       expect(await comments()).toEqual(published);
     } finally {
+      heldReport.close();
       await close();
     }
   }, 30_000);
@@ -1879,6 +2014,7 @@ describe("durable Dot Runner integration", () => {
     const { f, heartbeat, issueId, assignment, assignmentId, call, status, work, close } = await startGrokChatAssignment(prompt);
     try {
       expect(work.assignmentInstructions).toMatch(/supplied current message/i);
+      expect(work.assignmentInstructions).toMatch(/after the final inbox drain.*no new follow_up.*one andrecomp_grok_finish call with report.name set to andrecomp_finish/i);
       expect(work.assignmentInstructions).not.toMatch(/one exact task comment/i);
       expect(work.tools).not.toContainEqual(expect.objectContaining({ operationId: "read_current_wake_comments" }));
       const inbox = await call("andrecomp_grok_inbox", {});
@@ -2118,25 +2254,15 @@ describe("durable Dot Runner integration", () => {
     }
   }, 75_000);
 
-  it("recovers one Grok reply after losing the inline finish response while the report is pending", async () => {
+  it.each(["deadline elapsed", "Runner disconnected"] as const)(
+    "recovers one Grok reply after losing the inline finish response while the report is pending (%s)", async (reason) => {
     const answer = "The square root of sixty-four is eight.";
     const requestId = randomUUID();
     const reportRequestId = randomUUID();
-    const releaseReport = Promise.withResolvers<void>();
-    const realBroker = dotBrokerModule.dotRunnerBroker;
-    const barrier = vi.spyOn(dotBrokerModule, "dotRunnerBroker").mockImplementation((...args) => {
-      const broker = realBroker(...args);
-      return { ...broker, port: execution => {
-        const port = broker.port(execution);
-        return { ...port, attach: async (send, revoke, checkpoint) => port.attach(async operation => {
-          if (operation.requestId === reportRequestId) await releaseReport.promise;
-          return send(operation);
-        }, revoke, checkpoint) };
-      } };
-    });
+    const heldReport = holdGrokOperation(reportRequestId);
     const { heartbeat, issueId, assignment, assignmentId, call, status, work, close } =
       await startGrokChatAssignment("What is the square root of sixty-four?").catch(error => {
-        barrier.mockRestore();
+        heldReport.close();
         throw error;
       });
     try {
@@ -2187,9 +2313,17 @@ describe("durable Dot Runner integration", () => {
       expect(await status(rejectedId)).toEqual(rejection);
       expect(await receipts()).toEqual([]);
 
-      const dropped = await call.send("andrecomp_grok_finish", finish).set("X-Test-Drop-Response", "1")
-        .then(() => null, (error: NodeJS.ErrnoException) => error.code);
-      expect(dropped).toBe("ECONNRESET");
+      let responseEnded = false;
+      const dropped = call.send("andrecomp_grok_finish", finish).set("X-Test-Drop-Response", "1")
+        .then(() => null, (error: NodeJS.ErrnoException) => error.code)
+        .finally(() => { responseEnded = true; });
+      if (reason === "Runner disconnected") {
+        await heldReport.waitForForward();
+        heldReport.setDisconnected(true);
+        await vi.waitFor(() => expect(responseEnded).toBe(true), { timeout: 4_000 });
+        heldReport.setDisconnected(false);
+      }
+      expect(await dropped).toBe("ECONNRESET");
       const missingFinish = await call.send("andrecomp_grok_operation_status", { assignmentId, requestId });
       expect(missingFinish.status).toBe(200);
       expect(missingFinish.body.result).toMatchObject({ isError: true });
@@ -2198,7 +2332,7 @@ describe("durable Dot Runner integration", () => {
       expect(earlyResume.body.result).toMatchObject({ isError: true });
       expect(await receipts()).toEqual([{ requestId: reportRequestId }]);
 
-      releaseReport.resolve();
+      heldReport.release();
       await vi.waitFor(async () => expect(await status(reportRequestId)).toMatchObject({
         status: "completed", isError: false, result: { accepted: true },
       }), { timeout: 5_000 });
@@ -2216,8 +2350,7 @@ describe("durable Dot Runner integration", () => {
       expect(await receipts()).toEqual(expect.arrayContaining([{ requestId: reportRequestId }, { requestId }]));
       expect(await receipts()).toHaveLength(2);
     } finally {
-      releaseReport.resolve();
-      barrier.mockRestore();
+      heldReport.close();
       await close();
     }
   }, 30_000);

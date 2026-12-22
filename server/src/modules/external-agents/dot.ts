@@ -22,6 +22,7 @@ import { agents, companies, heartbeatRuns, issues, issueAttachments, issueCommen
 import { CAPABILITY_SEMANTIC_TOOL_CATALOG, externalOperationDigest, type DotBindingSnapshot, type ExternalProviderPort, type ExternalProviderOperation } from "../../vendor/andrecomp-runner/index.js";
 import { McpOAuthError, type McpPrincipal } from "../../services/public-mcp/oauth.js";
 import type { PublicMcpToolExtension } from "../../services/public-mcp/dot-runner.js";
+import { withAgentMcpSpan } from "../../services/public-mcp/agent-mcp-timing.js";
 import { boardAuthService } from "../../services/board-auth.js";
 import { logActivity } from "../../services/activity-log.js";
 import { authorizationService } from "../../services/authorization.js";
@@ -147,8 +148,8 @@ const DIRECT_CHAT_INSTRUCTIONS =
   "Use this verification only for the current reply and explicitly requested reads within your existing permissions. Honor required approvals and explicit restrictions.";
 
 const GROK_DIRECT_CHAT_INSTRUCTIONS =
-  "Answer self-contained requests from the supplied current message. After the final inbox drain, go straight to andrecomp_finish when the message is self-contained and there is no new follow_up for this assignment. " +
-  "Put the exact reply in the andrecomp_finish summary. Andrecomp publishes it when you finish the turn. Do not post a separate reply, comment or progress message for this short answer.";
+  "Answer self-contained requests from the supplied current message. After the final inbox drain, if there is no new follow_up for this assignment, make one andrecomp_grok_finish call with report.name set to andrecomp_finish and the exact reply in report.arguments.summary. Use the completion instructions below if inline reporting is unavailable. " +
+  "Andrecomp publishes the summary when you finish the turn. Do not post a separate reply, comment or progress message for this short answer.";
 
 const GROK_SINGLE_TASK_COMMENT_INSTRUCTIONS =
   "When the only requested deliverable is one exact task comment and posting at completion satisfies the request, put only the requested comment text in the andrecomp_finish summary. Andrecomp publishes that text when the task completes. " +
@@ -562,7 +563,7 @@ function createBroker(db: Db) {
       report: z.infer<typeof grokInlineReportSchema>,
     ) {
       await authorizeAcceptedGrokAssignment(principal, assignmentId);
-      const receipt = await nativeBroker.operation(principal, assignmentId, reportRequestId, "tool", report);
+      const receipt = await nativeBroker.submitInlineGrokReport(principal, assignmentId, reportRequestId, report);
       if (!grokAcceptedReportReceipt.safeParse(receipt).success) {
         return {
           ...receipt, phase: "report", requestId: reportRequestId, finishRequestId: requestId,
@@ -961,15 +962,14 @@ export function createDotRunnerMcpTools(db: Db, heartbeat?: DotHeartbeat, transf
     }
     return definition;
   });
-  return {
-    async listTools(principal) { const provider = await providerFor(principal); const available = provider === "grok_bot" ? grokTools : definitions;
-      return provider ? available.map(d => ({ name: d.name, description: d.description,
-      inputSchema: z.toJSONSchema(d.schema) as { type: "object"; properties: Record<string, unknown> },
-      annotations: { readOnlyHint: ["andrecomp_dot_capabilities", "andrecomp_dot_tasks", "andrecomp_dot_inbox", "andrecomp_dot_read", "andrecomp_dot_operation_status"].includes(d.name.replace("andrecomp_grok_", "andrecomp_dot_")), destructiveHint: false, idempotentHint: true, openWorldHint: true } })) : []; },
-    async callTool(principal, name, raw) {
-      const provider = await providerFor(principal);
-      const available = provider === "grok_bot" ? grokTools : definitions;
-      const definition = available.find(d => d.name === name); if (!provider || !definition) throw fail("Unknown or unavailable external-agent tool.");
+  async function resolveAgentTool(principal: McpPrincipal, requestedName: string) {
+    const provider = await providerFor(principal);
+    if (!provider) return null;
+    const available = provider === "grok_bot" ? grokTools : definitions;
+    const definition = available.find(d => d.name === requestedName);
+    if (!definition) return null;
+    return (raw: unknown) => withAgentMcpSpan("call", async () => {
+      let name = definition.name;
       // The wake receipt verifies the binding and records contact atomically.
       if (name === "andrecomp_grok_ack_wake") {
         const { includeAssignment, ...wake } = grokAck.parse(raw);
@@ -1022,6 +1022,18 @@ export function createDotRunnerMcpTools(db: Db, heartbeat?: DotHeartbeat, transf
         const action = name.replace("andrecomp_dot_", "") as ExternalProviderOperation["action"];
         result = await broker.operation(principal, String(assignmentId), String(requestId), action, args); }
       return { outcome: "completed", result };
+    }, principal.grant.agentId, definition.name);
+  }
+  return {
+    resolveAgentTool,
+    async listTools(principal) { const provider = await providerFor(principal); const available = provider === "grok_bot" ? grokTools : definitions;
+      return provider ? available.map(d => ({ name: d.name, description: d.description,
+      inputSchema: z.toJSONSchema(d.schema) as { type: "object"; properties: Record<string, unknown> },
+      annotations: { readOnlyHint: ["andrecomp_dot_capabilities", "andrecomp_dot_tasks", "andrecomp_dot_inbox", "andrecomp_dot_read", "andrecomp_dot_operation_status"].includes(d.name.replace("andrecomp_grok_", "andrecomp_dot_")), destructiveHint: false, idempotentHint: true, openWorldHint: true } })) : []; },
+    async callTool(principal, name, raw) {
+      const call = await resolveAgentTool(principal, name);
+      if (!call) throw fail("Unknown or unavailable external-agent tool.");
+      return call(raw);
     },
   };
 }

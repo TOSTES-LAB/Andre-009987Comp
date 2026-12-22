@@ -19,7 +19,7 @@ import type {
   VerifiedIdleCapabilities,
 } from "./idle-incoming-wake-capability.js";
 import { githubConnectionEventBindings } from "./github-connection-events.js";
-import { andrecompCloudConnectorConfigFromEnv } from "./andrecomp-cloud-connector.js";
+import { cloudStackAuthConfigFromEnv } from "./cloud-stack-jws.js";
 import { hasConnectionEventWakeReceiver } from "./connection-event-wake.js";
 
 export interface IdleIncomingWakeProof {
@@ -107,7 +107,7 @@ export async function readIdleIncomingWakeProof(
     });
   }
   if (capability.routes.includes("slack-broker-events-v1")) {
-    const config = andrecompCloudConnectorConfigFromEnv();
+    const config = cloudStackAuthConfigFromEnv();
     const slack = await readSlackIdleIncomingProof(tx, { capabilities: input.capabilities,
       identity: config ? { instanceId: config.instanceId, environment: config.environment } : undefined,
       receiverBound: hasConnectionEventWakeReceiver(input.receiverOwner), beforeRead, remaining,
@@ -119,7 +119,7 @@ export async function readIdleIncomingWakeProof(
     }
   }
   if (capability.routes.includes("photon-broker-events-v1")) {
-    const config = andrecompCloudConnectorConfigFromEnv();
+    const config = cloudStackAuthConfigFromEnv();
     const photon = await readPhotonIdleIncomingProof(tx, { capabilities: input.capabilities!,
       identity: config ? { instanceId: config.instanceId, environment: config.environment } : undefined,
       receiverOwner: input.receiverOwner as Db, receiverBound: hasConnectionEventWakeReceiver(input.receiverOwner), beforeRead, remaining, inspectionNow });
@@ -139,7 +139,7 @@ export async function readIdleIncomingWakeProof(
     return proof;
   }
   const broker = capability.githubBroker;
-  const config = andrecompCloudConnectorConfigFromEnv();
+  const config = cloudStackAuthConfigFromEnv();
   if (
     !broker ||
     config?.instanceId !== broker.instanceId ||

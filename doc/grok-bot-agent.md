@@ -101,7 +101,12 @@ For a mailbox wake, set `includeAssignment` to true when the tool supports it.
 The authenticated response then includes the same authorized `assignment` as
 `andrecomp_grok_read`, saving one tool call. The webhook carries only references.
 If only the ID is returned, use `andrecomp_grok_read`. Accept offered work
-separately with `andrecomp_grok_accept`.
+separately with `andrecomp_grok_accept`. When the Runner is connected,
+Andrecomp can wait up to twelve seconds for the acceptance receipt. If the
+call returns pending, check the original request ID with
+`andrecomp_grok_operation_status` before starting work. Never send a second
+accept request with a new ID.
+
 When `offerAvailable` is false, stop handling that wake. Older clients can still
 read the mailbox. Once the Bot accepts that work,
 Andrecomp keeps new comments and asynchronous operation receipts durable without
@@ -139,7 +144,9 @@ Prefer one call to `andrecomp_grok_finish` to report and finish. Provide
 `reportRequestId`, a distinct `requestId` for the finish, and a `report` with
 `name` set to `andrecomp_finish` or `andrecomp_block` and the tool's
 `arguments`. Omit `result`. Runner must accept the report before Andrecomp
-submits the finish.
+submits the finish. Andrecomp can wait up to twelve seconds for the report
+receipt when the Runner is connected. An accepted report within that window
+lets the same call submit the finish.
 
 If the call returns `phase: "report"` and `status: "pending"`, check the report
 request ID with `andrecomp_grok_operation_status`. When the report is accepted,

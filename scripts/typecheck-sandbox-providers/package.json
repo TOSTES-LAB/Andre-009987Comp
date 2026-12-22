@@ -8,7 +8,7 @@
   },
   "pnpm": {
     "overrides": {
-      "@andrecomp/plugin-createos>tar": "8.1.7"
+      "@andrecomp/plugin-createos>tar": "8.1.10"
     }
   }
 }
