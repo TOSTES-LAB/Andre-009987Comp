@@ -88,9 +88,8 @@ const adapterDisplayMap: Record<string, AdapterDisplayInfo> = {
   },
   andrecomp_runner: {
     label: "Andrecomp Runner",
-    description: "Experimental Rust runner with a Codex provider",
+    description: "Native Rust runner for Andrecomp agents",
     icon: Cpu,
-    experimental: true,
   },
   gemini_local: {
     label: "Gemini CLI",

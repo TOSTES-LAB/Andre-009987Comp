@@ -769,7 +769,7 @@ npx andrecomp skills install github-pr-workflow --company-id <company-id>
 npx andrecomp skills install andrecomp:optional:browser:agent-browser --company-id <company-id>
 ```
 
-External GitHub, skills.sh, local-path, and URL sources still go through
+External GitHub, local-path, and URL sources still go through
 `skills import`; catalog commands are for the app-shipped catalog only.
 
 ### Organization library
@@ -789,9 +789,8 @@ npx andrecomp skills reset <skill-id-or-key-or-slug> [--yes] [--force] --company
 npx andrecomp skills remove <skill-id-or-key-or-slug> --yes --company-id <company-id>
 ```
 
-`skills import <source>` accepts a skills.sh URL, the equivalent
-`<owner>/<repo>/<skill>` shorthand, a GitHub URL, a local path, or an
-`npx skills add …` command. See `references/company-skills.md` in the agent
+`skills import <source>` accepts a GitHub URL, `<owner>/<repo>` shorthand, an
+HTTPS URL, or a local path. See `references/company-skills.md` in the agent
 skill bundle for the source-type table.
 
 `skills check`, `skills update`, `skills audit`, and `skills reset` are the

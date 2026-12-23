@@ -36,9 +36,7 @@ export function createAndrecompMcpServer(
   });
 
   const client = new AndrecompApiClient(config);
-  const tools = createToolDefinitions(client, {
-    enableInteractiveDecisionViews: options.enableInteractiveDecisionViews === true,
-  });
+  const tools = createToolDefinitions(client, options);
   for (const tool of tools) {
     server.tool(tool.name, tool.description, tool.schema.shape, tool.execute);
   }
@@ -51,9 +49,7 @@ export function createAndrecompMcpServer(
 }
 
 export async function runServer(config: AndrecompMcpConfig = readConfigFromEnv()) {
-  const client = new AndrecompApiClient(config);
-  const enableInteractiveDecisionViews = await resolveEnableInteractiveDecisionViews(client);
-  const { server } = createAndrecompMcpServer(config, { enableInteractiveDecisionViews });
+  const { server } = createAndrecompMcpServer(config);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
