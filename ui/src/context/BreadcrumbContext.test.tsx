@@ -196,4 +196,50 @@ describe("BreadcrumbContext", () => {
     });
     expect(document.title).toBe("Another Company • Andrecomp");
   });
+
+  it("uses documentTitle overrides in buildDocumentTitle without changing label fallback", () => {
+    expect(
+      buildDocumentTitle([{ label: "Chat", documentTitle: "Codie • Chat" }], "Andrecomp"),
+    ).toBe("Codie • Chat • Andrecomp • Andrecomp");
+    expect(
+      buildDocumentTitle([{ label: "Chat", documentTitle: "   " }], "Andrecomp"),
+    ).toBe("Chat • Andrecomp • Andrecomp");
+  });
+
+  it("updates document.title when only documentTitle changes", () => {
+    const renderCounts: number[] = [];
+    let updateBreadcrumbs: ReturnType<typeof useBreadcrumbs>["setBreadcrumbs"] | null = null;
+
+    function TestConsumer() {
+      const { breadcrumbs, setBreadcrumbs } = useBreadcrumbs();
+      renderCounts.push(breadcrumbs.length);
+      updateBreadcrumbs = setBreadcrumbs;
+      return null;
+    }
+
+    act(() => {
+      root.render(
+        <BreadcrumbProvider companyName="Andrecomp">
+          <TestConsumer />
+        </BreadcrumbProvider>,
+      );
+    });
+
+    act(() => {
+      updateBreadcrumbs?.([{ label: "Chat", documentTitle: "Codie • Chat" }]);
+    });
+    expect(document.title).toBe("Codie • Chat • Andrecomp • Andrecomp");
+    const countAfterCodie = renderCounts.length;
+
+    act(() => {
+      updateBreadcrumbs?.([{ label: "Chat", documentTitle: "Codie • Chat" }]);
+    });
+    expect(renderCounts.length).toBe(countAfterCodie);
+
+    act(() => {
+      updateBreadcrumbs?.([{ label: "Chat", documentTitle: "Mayer • Chat" }]);
+    });
+    expect(document.title).toBe("Mayer • Chat • Andrecomp • Andrecomp");
+    expect(renderCounts.length).toBe(countAfterCodie + 1);
+  });
 });

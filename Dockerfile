@@ -347,9 +347,8 @@ FROM runner-artifacts-slim AS runner-artifacts
 COPY --link --from=runner-artifacts-build /out-archives/ /
 COPY --link --from=runner-artifacts-build /out-transport/ /
 
-FROM base AS build
+FROM deps AS build
 WORKDIR /app
-COPY --from=deps /app /app
 COPY --exclude=docker/remote-runtimes . .
 COPY --from=runner-artifacts /runner-package/dist /app/packages/andrecomp-runner/dist
 COPY --from=runner-artifacts /runner-package/node_modules/.cache/andrecomp-runner-build-inputs.json /app/packages/andrecomp-runner/node_modules/.cache/andrecomp-runner-build-inputs.json
