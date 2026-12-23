@@ -2045,23 +2045,19 @@ export async function claimNativeRestartRecoveries(input: {
         && row.run.runnerProfileJson?.nativePreparationFencingVersion === NATIVE_PREPARATION_FENCING_VERSION
         && row.coordinator.phase === "retryable_failure" && row.run.status === "running" && !row.coordinator.leaseOwner
         && row.coordinator.failureCode === NATIVE_AGENT_DIRECTORY_BUSY_WAIT
-        && settledFailure?.recoveryMode === "bootstrap_retry"
+        && (settledFailure?.recoveryMode === "bootstrap_retry"
+          || (continuedSessionOnly && settledFailure?.recoveryMode === "same_session_resume"))
         && settledFailure?.providerSessionEstablished === false && settledFailure?.providerEventsExist === false
         && !settledFailure?.successorRunId
         && bootstrapRestartWatermark !== null
-        && providerEvents.length === 0 && (!hasCheckpoint || continuedSessionOnly)
+        && providerEvents.length === 0
+        && (!hasCheckpoint || (continuedSessionOnly && admissionCheckpointOnly && Boolean(row.run.sessionIdBefore)
+          && await carriesInheritedContinuedSession(tx, row.run, checkpointRecord.providerSessionId)))
         && (inheritedRunnerIdentity || (!row.run.processPid && !row.run.processGroupId && !row.run.processStartedAt))
         && (!row.run.sessionIdBefore || continuedSessionOnly) && !row.run.sessionIdAfter
         && Boolean(row.run.nativeSessionId && row.run.runnerInstanceId)
         && !(await nativeExecutionStartedSince(tx, row.run.id, bootstrapRestartWatermark))
         && !(await hasNativeRunEvent(tx, row.run, PROCESS_IDENTITY_RECORDED));
-      if ((remoteRunnerNeverLaunched || remoteRunnerExitedBeforeProviderWork || remoteFollowUpNeverAttached
-        || remoteBootstrapRestartDeferredBeforeLaunch)
-        && row.coordinator.phase === "retryable_failure" && !admission.exhausted
-        && !await readNativeSessionResumptionAgent(tx as unknown as Db, { issue, run: row.run, coordinator: row.coordinator })) {
-        const deferred = await deferRemoteRetry("native_retry_admission_ineligible", ["done", "cancelled"].includes(issue.status));
-        if (deferred) return deferred;
-      }
 
       // A claimed remote bootstrap (runner launched, perhaps connected) has no
       // provider evidence when its controller dies before session.open
@@ -2173,9 +2169,19 @@ export async function claimNativeRestartRecoveries(input: {
         && await getNativeReviewAssignment(tx as unknown as Db, {
           companyId: row.run.companyId, issueId: row.coordinator.issueId, agentId: row.run.agentId,
           contextSnapshot: row.run.contextSnapshot,
+          requireAgentInvokable: row.coordinator.phase !== "retryable_failure",
         }) !== null;
       const ownershipChanged =
         (row.issueAssigneeAgentId !== row.run.agentId && !reviewStillAssigned) || taskClosed;
+      const remoteBootstrapRetryAdmission = remoteRunnerNeverLaunched || remoteRunnerExitedBeforeProviderWork
+        || remoteFollowUpNeverAttached || remoteBootstrapRestartDeferredBeforeLaunch;
+      if (row.coordinator.phase === "retryable_failure" && !admission.exhausted && !stopCleanup
+        && !(needsResumptionAdmission && resumptionAgent)
+        && (remoteBootstrapRetryAdmission || !ownershipChanged)
+        && !await readNativeSessionResumptionAgent(tx as unknown as Db, { issue, run: row.run, coordinator: row.coordinator })) {
+        const deferred = await deferRemoteRetry("native_retry_admission_ineligible", ["done", "cancelled"].includes(issue.status));
+        if (deferred) return deferred;
+      }
       if (needsResumptionAdmission && (!durableAuthority || ownershipChanged || classification.claimKind !== "reattach_remote_runner")) {
         if (!admission.exhausted) {
           const deferred = await deferRemoteRetry("native_retry_remote_authority_unverified");

@@ -627,6 +627,7 @@ describe("AndrecompRunnerToolAuthority", () => {
     const payload = "retained-launch-rendering🙂".repeat(8192);
     const context = { ...original.contextSnapshot, executionContinuation: { savedInput: payload }, andrecompTaskMarkdown: payload,
       andrecompTaskMarkdownCompact: payload, andrecompTaskMarkdownAssignment: payload, andrecompTaskMarkdownAssignmentCompact: payload,
+      andrecompGrokChatOfferMarkdown: payload,
       andrecompWorkspace: { savedInput: payload }, andrecompEnvironment: { savedInput: payload },
       andrecompContinuationSummary: payload, andrecompWakeComment: payload, andrecompWake: { retainedPayload: payload } };
     await db.update(heartbeatRuns).set({ contextSnapshot: context }).where(eq(heartbeatRuns.id, runId));

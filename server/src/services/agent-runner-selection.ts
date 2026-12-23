@@ -394,7 +394,7 @@ export async function assertRunnerTaskEnvironmentSupportsHarness(db: Db, company
 }) {
   if (input.adapterType !== "andrecomp_runner") return;
   const harness = agentHarnessName(input.adapterType, input.adapterConfig ?? {});
-  if (harness === "cursor_cloud") return;
+  if (harness === "cursor_cloud" || harness === "azure_foundry") return;
   const { instanceSettingsService } = await import("./instance-settings.js");
   const { environmentService } = await import("./environments.js");
   const settings = await instanceSettingsService(db).get();
@@ -415,6 +415,24 @@ export async function resolveNewAgentRunnerForCompany(db: Db, companyId: string,
   const disabledTypes = await adapterSettingsService(db).getDisabledTypes();
   input = { ...input, disabledTypes };
   const harnessType = agentHarnessType(input.adapterType ?? "process", input.adapterConfig);
+  const azureFoundry = harnessType === "azure_foundry"
+    && input.runner !== "legacy"
+    && (input.adapterType === "andrecomp_runner" || input.runner === "andrecomp");
+  if (azureFoundry) {
+    const { instanceSettingsService } = await import("./instance-settings.js");
+    const settings = await instanceSettingsService(db).get();
+    if (disabledTypes.includes("azure_foundry") || disabledTypes.includes("andrecomp_runner")) {
+      throw unprocessable("Microsoft Foundry is disabled on this instance. Enable its adapter or choose another harness.", { code: "agent_runner_unavailable" });
+    }
+    assertProviderApiPlacementPolicy(settings.general ?? {}, "azure_foundry");
+    const selected = resolveNewAgentRunner({ ...input, target: localAgentRunnerTarget() });
+    try { if (!input.setupOnly) resolveProviderApiPlacement({ agent: selected }); }
+    catch (error) {
+      if (error instanceof AndrecompRunnerProviderProfileError) throw unprocessable(error.message, { code: error.code });
+      throw error;
+    }
+    return { ...selected, defaultEnvironmentId: null };
+  }
   const cursor = harnessType === "cursor_cloud";
   const nativeCursor = cursor && input.runner !== "legacy"
     && (input.adapterType === "andrecomp_runner" || input.runner === "andrecomp");

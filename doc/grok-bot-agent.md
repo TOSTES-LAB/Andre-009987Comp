@@ -1,12 +1,21 @@
-# Grok Bot agents (experimental)
+# Grok Bot agents
 
 Grok Bot is an externally managed Andrecomp agent. It uses Grok Bot's existing
 apps and persistent context. It is separate from the Grok Build coding runtime.
 Andrecomp coordinates tasks through the managed Runner. Grok usage and spending
 are not reported.
 
-On Cloud, open **Settings → Experimental** and enable **Assistant connections
-(MCP)**, **Andrecomp Runner**, and **Grok Bot**. These features are opt-in.
+On an authenticated instance with a public HTTPS URL, an administrator can
+enable **Grok Bot** in **Settings → General**. The setting applies to all
+organizations on the instance. Existing settings carry over. If Andrecomp
+Runner is off, enable it separately in **Settings → Experimental**. If either
+setting is managed or hidden, contact the hosting operator. Assistant
+connections (MCP) are already available.
+
+Verify the routine and an authenticated reply before assigning work. To
+disable access across the instance, stop open work first, then turn off
+**Grok Bot**. This blocks new dispatch and calls from connected Bots.
+To end a single pairing, use the agent's Runtime controls instead.
 
 Use **Agents → New agent → Invite external agent → Grok Bot** to set up the Bot.
 The first-company dashboard model wizard does not offer external agents. Name the agent
@@ -62,11 +71,19 @@ Assign ordinary tasks to the agent. Read its progress, answer its question cards
 and review its documents and files in the task thread. The Bot can initiate a
 new task from its Grok conversation through the admitted work-session tools.
 The originating conversation checks the same request while admission is queued.
-Neither immediate nor delayed Bot-initiated admission sends that assignment back
-through the routine. Keep the request ID and arguments stable. Set
-`includeAssignment: true` on `andrecomp_grok_request_turn` or
-`andrecomp_grok_request_work` to get the current `offer` with the admission
-receipt. Use that offer directly. If only an assignment ID is available,
+A recently started Runner can return its offer in that call. Andrecomp gives
+startup up to 15 seconds within the admission request before returning a pending
+receipt. Bot-initiated admission delivers its offer to the originating
+conversation. Keep the request ID and arguments stable. On clients without
+an `includeAssignment` option, `andrecomp_grok_request_turn` can return the
+current `offer` with schemas for task lookup, creation and completion. Use
+that offer directly. After acceptance, load the full catalog once with
+`andrecomp_grok_read` if you need an operation in `deferredToolIds`.
+
+Set `includeAssignment: true` on `andrecomp_grok_request_turn` or
+`andrecomp_grok_request_work` for the full current offer. Explicit `false`
+keeps the ID-only response, which is also the default for existing-task
+requests through `andrecomp_grok_request_work`. If only an assignment ID is available,
 read it with `andrecomp_grok_read`. Accept offered work separately with
 `andrecomp_grok_accept`. Never accept the same work twice.
 
@@ -97,15 +114,25 @@ that requires a file output.
 
 An assignment wake requests a Grok routine. The authenticated
 `andrecomp_grok_ack_wake` receipt supplies `assignmentId` for a current offer.
-For a mailbox wake, set `includeAssignment` to true when the tool supports it.
-The authenticated response then includes the same authorized `assignment` as
-`andrecomp_grok_read`, saving one tool call. The webhook carries only references.
+For a mailbox wake, set `includeAssignment` to true when the tool supports it
+to request an inline offer. A verified direct message from the pairing operator
+can include a compact offer even when this field is omitted. Set it to false
+to request a receipt without the offer. The webhook carries only references.
 If only the ID is returned, use `andrecomp_grok_read`. Accept offered work
 separately with `andrecomp_grok_accept`. When the Runner is connected,
 Andrecomp can wait up to twelve seconds for the acceptance receipt. If the
 call returns pending, check the original request ID with
 `andrecomp_grok_operation_status` before starting work. Never send a second
 accept request with a new ID.
+
+A compact direct chat offer includes the conversation context, agent
+instructions, a reply report, and the context and history schemas. For a
+self-contained reply, follow the acceptance receipt's completion instructions
+when present. Otherwise check the inbox. Verify each completion criterion
+and fill in the report's completion claim and exact reply before submitting it.
+For a request that needs another workflow or a deferred
+operation, accept the offer and call `andrecomp_grok_read` once with the same
+assignment ID to get the full context, guidance, and tool catalog.
 
 When `offerAvailable` is false, stop handling that wake. Older clients can still
 read the mailbox. Once the Bot accepts that work,

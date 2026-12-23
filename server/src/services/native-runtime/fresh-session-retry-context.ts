@@ -1,11 +1,11 @@
+import { RENDERED_TASK_MARKDOWN_KEYS } from "../../lib/task-markdown-context.js";
 import { extractWakeCommentIds } from "../../modules/run-dispatch/index.js";
 import { boundExternalChatProvider } from "./external-chat-provider.js";
 
 const CONSUMED_WAKE_INPUT_KEYS = [
   "explicitUserContinuation", "wakeCommentId", "wakeCommentIds", "commentId",
   "commentIds", "latestCommentId", "resumeIntent", "followUpRequested",
-  "andrecompWake", "andrecompWakeComment", "andrecompTaskMarkdown", "andrecompTaskMarkdownCompact",
-  "andrecompTaskMarkdownAssignment", "andrecompTaskMarkdownAssignmentCompact", "andrecompTurnContext",
+  "andrecompWake", "andrecompWakeComment", ...RENDERED_TASK_MARKDOWN_KEYS, "andrecompTurnContext",
 ] as const;
 
 const DISPATCH_ATTESTATION_KEYS = ["andrecompHarnessCheckedOut", "andrecompExternalChatExecutionBound"] as const;

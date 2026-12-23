@@ -87,7 +87,7 @@ describe.skipIf(!support.supported)("wake release run reads", () => {
       executionContinuation: { instruction: bulk, state: "saved" },
       andrecompWake: { savedTask: bulk }, andrecompWakeComment: bulk, andrecompTaskMarkdown: bulk,
       andrecompTaskMarkdownCompact: bulk, andrecompTaskMarkdownAssignment: bulk,
-      andrecompTaskMarkdownAssignmentCompact: bulk, andrecompWorkspace: { files: bulk },
+      andrecompTaskMarkdownAssignmentCompact: bulk, andrecompGrokChatOfferMarkdown: bulk, andrecompWorkspace: { files: bulk },
       andrecompEnvironment: { input: bulk }, andrecompContinuationSummary: bulk,
     };
     const evidence = { nativeCancellation: { schema: "andrecomp.native-cancellation.v1", dispatched: true },

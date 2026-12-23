@@ -1,3 +1,4 @@
+import { GROK_CHAT_OFFER_MARKDOWN_KEY, RENDERED_TASK_MARKDOWN_KEYS } from "../../lib/task-markdown-context.js";
 import { readOnboardingWelcomeAnswer } from "../onboarding-interview.js";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -518,21 +519,20 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
   if (personTimeZone) context.andrecompConversationTimeZone = personTimeZone;
   else delete context.andrecompConversationTimeZone;
   const isNativeReview = readNativeReviewAssignmentContext(context) !== null;
-  const isMuseRuntime =
-    heartbeatExternalProvider({
-      run: {
-        runtimeMode: run.runtimeMode ?? null,
-        runnerProfileJson: run.runnerProfileJson,
-      },
-      agent: {
-        adapterType: agent.adapterType,
-        adapterConfig: agent.adapterConfig,
-      },
-    }) === "muse";
+  const externalProvider = heartbeatExternalProvider({
+    run: {
+      runtimeMode: run.runtimeMode ?? null,
+      runnerProfileJson: run.runnerProfileJson,
+    },
+    agent: {
+      adapterType: agent.adapterType,
+      adapterConfig: agent.adapterConfig,
+    },
+  });
   const codeModeToolAvailable =
     experimentalInstanceSettings.enableCodeMode === true &&
     agent.adapterType === "andrecomp_runner" &&
-    !isMuseRuntime &&
+    externalProvider !== "muse" &&
     !isNativeReview;
   const taskMarkdownInput = {
     companyPrefix: chatCompany?.issuePrefix,
@@ -617,14 +617,22 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
   // no task carries the agent's active standing checks, rebuilt each wake.
   // A wake with no task builds no task markdown; never let that read as "null".
   const compactPlanBody = !exposeLowTrustRaw && isLowTrustQuarantined(taskPlan?.sourceTrust);
-  const markdown = (options: { includeDescription?: boolean; includeWakeComments?: boolean; includePlanBody?: boolean }) =>
+  const grokChatOffer = externalProvider === "grok_bot" && context.source === "issue.comment" && context.conversationMode === true
+    && issueRef?.workMode === "standard" && isConversation(issueContext) && issueContext?.originKind === "manual"
+    && !liveVoiceGuidance && !andrecompWakePayload?.externalChatProvider;
+  const markdown = (options: { includeDescription?: boolean; includeWakeComments?: boolean; includePlanBody?: boolean; grokChatOffer?: "full" | "compact" }) =>
     assignmentPrefix
       + [buildAndrecompTaskMarkdown({ ...taskMarkdownInput, taskPlan, ...options }), standingChecks].filter(Boolean).join("\n\n")
       + chatCompletionInstruction(context);
   let taskMarkdown = markdown({});
-  let taskMarkdownAssignment = markdown({ includeWakeComments: false });
+  let taskMarkdownAssignment = markdown({ includeWakeComments: false, ...(grokChatOffer ? { grokChatOffer: "full" } : {}) });
   const taskMarkdownCompact = markdown({ includeDescription: false, includePlanBody: compactPlanBody });
   const taskMarkdownAssignmentCompact = markdown({ includeDescription: false, includePlanBody: compactPlanBody, includeWakeComments: false });
+  if (grokChatOffer) {
+    context[GROK_CHAT_OFFER_MARKDOWN_KEY] = markdown({ includeWakeComments: false, grokChatOffer: "compact" });
+  } else {
+    delete context[GROK_CHAT_OFFER_MARKDOWN_KEY];
+  }
   if (issueRef) {
     context.andrecompIssue = {
       id: issueRef.id,
@@ -663,15 +671,14 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
   }
   context.andrecompTaskCommunicationGuidance = [context.andrecompTaskCommunicationGuidance, FAST_RESPONSE_AGENT_GUIDANCE].filter(Boolean).join("\n\n");
   if (issueRef) {
+    const renderedMarkdown: Partial<Record<(typeof RENDERED_TASK_MARKDOWN_KEYS)[number], unknown>> =
+      Object.fromEntries(RENDERED_TASK_MARKDOWN_KEYS.map(key => [key, context[key]]));
     const redactedWakeContext = redactRegisteredSecretValues(
       {
         andrecompIssue: context.andrecompIssue,
         andrecompWakeComment: context.andrecompWakeComment,
         andrecompTaskCommunicationGuidance: context.andrecompTaskCommunicationGuidance,
-        andrecompTaskMarkdown: context.andrecompTaskMarkdown,
-        andrecompTaskMarkdownCompact: context.andrecompTaskMarkdownCompact,
-        andrecompTaskMarkdownAssignment: context.andrecompTaskMarkdownAssignment,
-        andrecompTaskMarkdownAssignmentCompact: context.andrecompTaskMarkdownAssignmentCompact,
+        ...renderedMarkdown,
       },
       issueRedactionValues,
     );
@@ -681,21 +688,8 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
       context.andrecompWakeComment =
         redactedWakeContext.andrecompWakeComment;
     }
-    if (redactedWakeContext.andrecompTaskMarkdown) {
-      context.andrecompTaskMarkdown =
-        redactedWakeContext.andrecompTaskMarkdown;
-    }
-    if (redactedWakeContext.andrecompTaskMarkdownCompact) {
-      context.andrecompTaskMarkdownCompact =
-        redactedWakeContext.andrecompTaskMarkdownCompact;
-    }
-    if (redactedWakeContext.andrecompTaskMarkdownAssignment) {
-      context.andrecompTaskMarkdownAssignment =
-        redactedWakeContext.andrecompTaskMarkdownAssignment;
-    }
-    if (redactedWakeContext.andrecompTaskMarkdownAssignmentCompact) {
-      context.andrecompTaskMarkdownAssignmentCompact =
-        redactedWakeContext.andrecompTaskMarkdownAssignmentCompact;
+    for (const key of RENDERED_TASK_MARKDOWN_KEYS) {
+      if (redactedWakeContext[key]) context[key] = redactedWakeContext[key];
     }
   }
   if (issueRef) {

@@ -1,3 +1,4 @@
+import { RENDERED_TASK_MARKDOWN_KEYS } from "../../lib/task-markdown-context.js";
 import { assertAgentInteraction } from "../agent-interaction-policy.js";
 import { authorizationDeniedDetails } from "../authorization.js";
 import { budgetServiceInTransaction } from "../budgets.js";
@@ -1195,10 +1196,10 @@ export class AndrecompRunnerToolAuthority {
       input.contextDigest === this.#fullContextSnapshot?.snapshot.contextDigest;
     const context = await this.#boundContext({ tool: call.tool, omitTaskText: cachedPage });
     if (call.tool === READ_CHAT_ATTACHMENT_TOOL_NAME) {
+      if (this.binding.firstPartyOnly) return grokAttachmentDenied();
       const scope = this.binding.chatAttachmentReadScope;
       const identityKeys = ["companyId", "issueId", "runId", "agentId"] as const;
       if (!scope || identityKeys.some((key) => scope.options.binding[key] !== this.binding[key])) {
-        if (this.binding.firstPartyOnly) return grokAttachmentDenied();
         throw new Error("andrecomp_runner_chat_attachment_read_scope_unavailable");
       }
       if (Object.keys(input).some((key) => key !== "sourceCommentId" && key !== "attachmentId")) {
@@ -1227,6 +1228,7 @@ export class AndrecompRunnerToolAuthority {
       );
     }
     if (call.tool === LIST_CHAT_ATTACHMENTS_TOOL_NAME) {
+      if (this.binding.firstPartyOnly) return grokAttachmentDenied();
       return this.#grokAttachmentResult(() => listAuthorizedChatAttachments({
         db: this.db,
         binding: this.binding,
@@ -3063,9 +3065,9 @@ export class AndrecompRunnerToolAuthority {
       invocationSource: heartbeatRuns.invocationSource,
       responsibleUserId: heartbeatRuns.responsibleUserId,
       contextSnapshot: sql<Record<string, unknown> | null>`case when jsonb_typeof(${heartbeatRuns.contextSnapshot}) = 'object'
-        then ${heartbeatRuns.contextSnapshot} - array['executionContinuation', 'andrecompTaskMarkdown',
-          'andrecompTaskMarkdownCompact', 'andrecompTaskMarkdownAssignment', 'andrecompTaskMarkdownAssignmentCompact',
-          'andrecompWorkspace', 'andrecompEnvironment', 'andrecompContinuationSummary', 'andrecompWakeComment']
+        then ${heartbeatRuns.contextSnapshot} - array['executionContinuation',
+          ${sql.join(RENDERED_TASK_MARKDOWN_KEYS.map(key => sql`${key}`), sql`, `)},
+          'andrecompWorkspace', 'andrecompEnvironment', 'andrecompContinuationSummary', 'andrecompWakeComment']::text[]
           ${options.includeChatWake ? sql`` : sql`- 'andrecompWake'`}
         else ${heartbeatRuns.contextSnapshot} end`,
       resultJson: options.includeResultJson ? heartbeatRuns.resultJson : sql<Record<string, unknown> | null>`null`,

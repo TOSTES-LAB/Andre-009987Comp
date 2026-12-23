@@ -153,6 +153,9 @@ export function resolveNativeRuntimeMode(input: {
   if (runnerProfile.provider === "cursor_cloud" && (input.target?.kind ?? "local") !== "local") {
     throw ineligible("andrecomp_runner_cursor_cloud_local_controller_required", "Cursor Cloud currently requires a local Andrecomp controller. Cursor hosts its execution environment.");
   }
+  if (runnerProfile.provider === "azure_foundry" && (input.target?.kind ?? "local") !== "local") {
+    throw ineligible("andrecomp_runner_azure_foundry_local_controller_required", "Microsoft Foundry agents use a local Andrecomp controller. Microsoft Foundry hosts the remote agent execution environment.");
+  }
   if (!input.issue) {
     throw ineligible(
       "andrecomp_runner_task_required",

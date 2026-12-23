@@ -19,6 +19,7 @@ import {
   getAndrecompScriptWorkerPoolStats,
   isScriptChildAlive,
   killScriptWorkerChild,
+  recordScriptWorkerPoolMiss,
   recordScriptWorkerSpawn,
   releaseAndrecompScriptWorker,
   returnIdleScriptWorker,
@@ -538,6 +539,7 @@ export async function executeAndrecompScript(
     spawned.stdout.on("error", () => {});
     spawned.stderr.on("error", () => {});
     recordScriptWorkerSpawn();
+    recordScriptWorkerPoolMiss();
     worker = {
       child: spawned,
       executions: 0,

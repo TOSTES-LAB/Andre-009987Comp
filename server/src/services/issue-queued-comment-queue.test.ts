@@ -155,6 +155,7 @@ describe("withQueuedCommentIdsInRunContext", () => {
       andrecompTaskMarkdownCompact: "historical compact",
       andrecompTaskMarkdownAssignment: "assignment",
       andrecompTaskMarkdownAssignmentCompact: "assignment compact",
+      andrecompGrokChatOfferMarkdown: "offer for comment-1",
       andrecompTurnContext: { version: 1, events: { owner: "wake_prompt" } },
     }, ["comment-2"], ["source-wake"]);
 
@@ -172,6 +173,7 @@ describe("withQueuedCommentIdsInRunContext", () => {
     expect(result).not.toHaveProperty("andrecompTaskMarkdownCompact");
     expect(result).not.toHaveProperty("andrecompTaskMarkdownAssignment");
     expect(result).not.toHaveProperty("andrecompTaskMarkdownAssignmentCompact");
+    expect(result).not.toHaveProperty("andrecompGrokChatOfferMarkdown");
     expect(result).not.toHaveProperty("andrecompTurnContext");
     expect(withQueuedCommentIdsInRunContext(result, ["comment-3"]).queuedCommentSourceWakeIds).toEqual(["source-wake"]);
   });

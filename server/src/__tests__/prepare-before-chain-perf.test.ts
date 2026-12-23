@@ -193,6 +193,7 @@ describe.skipIf(!support.supported)("prepare_before_environment chain optimizati
       andrecompTaskMarkdownAssignment: "assignment body",
       andrecompTaskMarkdownCompact: "compact body",
       andrecompTaskMarkdownAssignmentCompact: "compact assignment",
+      andrecompGrokChatOfferMarkdown: "Grok chat offer",
     };
     const note = "shared workspace is concurrently held by run r1 (issue ABC-1)";
     applyConcurrentWorkspaceNoteToContext(context, note);
@@ -201,6 +202,7 @@ describe.skipIf(!support.supported)("prepare_before_environment chain optimizati
     expect(context.andrecompTaskMarkdownAssignment).toBe(`assignment body\n${note}`);
     expect(context.andrecompTaskMarkdownCompact).toBe(`compact body\n${note}`);
     expect(context.andrecompTaskMarkdownAssignmentCompact).toBe(`compact assignment\n${note}`);
+    expect(context.andrecompGrokChatOfferMarkdown).toBe(`Grok chat offer\n${note}`);
 
     applyConcurrentWorkspaceNoteToContext(context, null);
     expect(context.andrecompTaskMarkdown).toBe(`task body\n${note}`);

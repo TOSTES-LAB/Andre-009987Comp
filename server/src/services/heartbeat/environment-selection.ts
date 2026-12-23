@@ -1,3 +1,4 @@
+import { RENDERED_TASK_MARKDOWN_KEYS } from "../../lib/task-markdown-context.js";
 import { adapterStartsNoHostProcess } from "../../adapters/registry.js";
 import { managedSandboxRequired } from "../managed-sandbox-host-floor.js";
 import { assertProviderApiPlacementPolicy, resolveProviderApiPlacement } from "../native-runtime/provider-api-placement.js";
@@ -166,15 +167,9 @@ export function applyConcurrentWorkspaceNoteToContext(
   context.andrecompTaskMarkdownAssignment = appendConcurrentWorkspaceNote(
     context.andrecompTaskMarkdownAssignment,
   );
-  if (typeof context.andrecompTaskMarkdownCompact === "string") {
-    context.andrecompTaskMarkdownCompact = appendConcurrentWorkspaceNote(
-      context.andrecompTaskMarkdownCompact,
-    );
-  }
-  if (typeof context.andrecompTaskMarkdownAssignmentCompact === "string") {
-    context.andrecompTaskMarkdownAssignmentCompact = appendConcurrentWorkspaceNote(
-      context.andrecompTaskMarkdownAssignmentCompact,
-    );
+  for (const key of RENDERED_TASK_MARKDOWN_KEYS) {
+    if (key === "andrecompTaskMarkdown" || key === "andrecompTaskMarkdownAssignment") continue;
+    if (typeof context[key] === "string") context[key] = appendConcurrentWorkspaceNote(context[key]);
   }
 }
 
@@ -343,7 +338,7 @@ export async function selectHeartbeatEnvironment(db: Db, input: HeartbeatEnviron
   };
   const executionForcedToKubernetes =
     isExecutionForcedToKubernetes(executionPolicy);
-  if (providerApiPlacement) assertProviderApiPlacementPolicy(executionPolicy);
+  if (providerApiPlacement) assertProviderApiPlacementPolicy(executionPolicy, providerApiPlacement.provider);
   let selectedEnvironmentId = environmentResolution.environmentId;
   let kubernetesEnvironment: Awaited<ReturnType<typeof environmentsSvc.findKubernetesEnvironment>> = null;
   if (executionForcedToKubernetes && !providerApiPlacement && !startsNoHostProcess) {
