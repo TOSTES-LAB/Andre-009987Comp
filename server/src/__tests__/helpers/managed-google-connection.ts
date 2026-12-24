@@ -32,7 +32,7 @@ import { GOOGLE_WORKSPACE_CONNECTOR_PROFILES } from "@andrecomp/shared";
 import { toolAccessService } from "../../services/tool-access.js";
 import { toolAccessRoutes } from "../../routes/tool-access.js";
 import { errorHandler } from "../../middleware/index.js";
-import type { AndrecompCloudConnector } from "../../services/andrecomp-cloud-connector.js";
+import type { AndrecompCloudConnector } from "../../services/oauth-broker-types.js";
 
 export const REFRESH_TOKEN = "gmail-refresh-token-do-not-log";
 

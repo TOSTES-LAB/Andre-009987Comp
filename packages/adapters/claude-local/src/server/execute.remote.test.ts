@@ -16,6 +16,7 @@ const {
   syncDirectoryToSsh,
   runSshCommand,
   startAdapterExecutionTargetAndrecompBridge,
+  prepareAdapterExecutionTargetRuntimeSpy,
 } = vi.hoisted(() => ({
   executeAcp: vi.fn(async (_ctx?: unknown) => ({ exitCode: 0, signal: null, timedOut: false, resultJson: { engine: "acp" } })),
   runChildProcess: vi.fn(async (_runId: string, _command: string, args: string[]): Promise<RunProcessResult> => ({
@@ -47,6 +48,7 @@ const {
     },
     stop: async () => {},
   })),
+  prepareAdapterExecutionTargetRuntimeSpy: vi.fn(),
 }));
 
 vi.mock("./acp.js", async (importOriginal) => {
@@ -85,6 +87,28 @@ vi.mock("@andrecomp/adapter-utils/execution-target", async () => {
   );
   return {
     ...actual,
+    prepareAdapterExecutionTargetRuntime: async (
+      ...args: Parameters<typeof actual.prepareAdapterExecutionTargetRuntime>
+    ) => {
+      prepareAdapterExecutionTargetRuntimeSpy(...args);
+      const [input] = args;
+      if (input.target?.kind === "remote" && input.target.transport === "sandbox") {
+        return {
+          target: input.target,
+          workspaceRemoteDir: input.target.remoteCwd,
+          runtimeRootDir: "/remote/.andrecomp-runtime/claude",
+          assetDirs: {
+            skills: "/remote/.andrecomp-runtime/claude/skills",
+            "mcp-config": "/remote/.andrecomp-runtime/claude/mcp-config",
+          },
+          additionalSourceDirs: {},
+          additionalSourceFailures: [],
+          workspaceSyncSnapshot: null,
+          restoreWorkspace: async () => {},
+        };
+      }
+      return actual.prepareAdapterExecutionTargetRuntime(...args);
+    },
     startAdapterExecutionTargetAndrecompBridge,
   };
 });
@@ -917,6 +941,88 @@ describe("claude remote execution", () => {
       | [string, string, string[], { env: Record<string, string> }]
       | undefined;
     expect(mainCall?.[3].env.ANDRECOMP_API_KEY).toBe("bridge-token");
+  });
+
+  it("omits the raw host authToken and project-tools entry from staged mcp-config.json on remote sandbox targets while preserving scoped gateways", async () => {
+    const rootDir = await mkdtemp(path.join(os.tmpdir(), "andrecomp-claude-sandbox-mcp-"));
+    cleanupDirs.push(rootDir);
+    vi.stubEnv("ANDRECOMP_HOME", rootDir);
+    const workspaceDir = path.join(rootDir, "workspace");
+    await mkdir(workspaceDir, { recursive: true });
+    const hostSecret = "pcp_host_jwt_48h_sandbox_secret";
+    const sandboxRunnerExecute = vi.fn(async (input: { command: string; args?: string[] }): Promise<RunProcessResult> => ({
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      stdout: input.args?.includes("--version")
+        ? "2.1.284 (Claude Code)\n"
+        : [
+            JSON.stringify({ type: "system", subtype: "init", session_id: "claude-sandbox-1", model: "claude-sonnet" }),
+            JSON.stringify({ type: "result", session_id: "claude-sandbox-1", result: "ok", usage: { input_tokens: 1, cache_read_input_tokens: 0, output_tokens: 1 } }),
+          ].join("\n"),
+      stderr: "",
+      pid: 456,
+      startedAt: new Date().toISOString(),
+    }));
+
+    const result = await execute({
+      runId: "run-sandbox-mcp-isolation",
+      agent: { id: "agent-1", companyId: "company-1", name: "Claude Sandbox", adapterType: "claude_local", adapterConfig: {} },
+      runtime: { sessionId: null, sessionParams: null, sessionDisplayId: null, taskKey: null },
+      config: { engine: "cli", command: "claude" },
+      context: { andrecompWorkspace: { cwd: workspaceDir, source: "project_primary" } },
+      authToken: hostSecret,
+      executionTarget: {
+        kind: "remote",
+        transport: "sandbox",
+        providerKey: "test-sandbox",
+        remoteCwd: "/remote/workspace",
+        runner: { execute: sandboxRunnerExecute },
+      },
+      runtimeMcp: {
+        getServers: () => [
+          {
+            name: "Andrecomp projects",
+            url: "https://andrecomp.test/api/mcp/project-tools",
+            token: hostSecret,
+            connectionId: "andrecomp-project-tools",
+          },
+          {
+            name: "Andrecomp tools",
+            url: "https://andrecomp.test/api/mcp/gateways/gw-1",
+            token: "scoped-gateway-token",
+            connectionId: "gw-1",
+          },
+        ],
+      },
+      onLog: async () => {},
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(prepareAdapterExecutionTargetRuntimeSpy).toHaveBeenCalled();
+    const prepInput = prepareAdapterExecutionTargetRuntimeSpy.mock.calls[0]?.[0] as {
+      assets?: Array<{ key: string; localDir: string }>;
+    };
+    const mcpAsset = prepInput.assets?.find((asset) => asset.key === "mcp-config");
+    expect(mcpAsset?.localDir).toBeTruthy();
+    const stagedFiles = await readdir(mcpAsset!.localDir);
+    expect(stagedFiles.length).toBeGreaterThan(0);
+    const stagedRaw = await readFile(path.join(mcpAsset!.localDir, stagedFiles[0]!), "utf8");
+    expect(stagedRaw).not.toContain(hostSecret);
+    expect(stagedRaw).not.toContain("Andrecomp projects");
+    expect(stagedRaw).not.toContain("/api/mcp/project-tools");
+    const stagedJson = JSON.parse(stagedRaw) as {
+      mcpServers: Record<string, { url: string; headers?: Record<string, string> }>;
+    };
+    expect(stagedJson.mcpServers["Andrecomp tools"]).toEqual(
+      expect.objectContaining({
+        url: "https://andrecomp.test/api/mcp/gateways/gw-1",
+        headers: expect.objectContaining({ Authorization: "Bearer scoped-gateway-token" }),
+      }),
+    );
+    for (const call of sandboxRunnerExecute.mock.calls) {
+      expect(JSON.stringify(call)).not.toContain(hostSecret);
+    }
   });
 
 });

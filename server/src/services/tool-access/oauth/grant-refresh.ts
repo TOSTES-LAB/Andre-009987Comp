@@ -15,7 +15,7 @@ import { connectionGrants, companySecrets, toolConnections } from "@andrecomp/db
 import type { ToolCredentialSecretRef } from "@andrecomp/shared";
 import { conflict, HttpError, unprocessable } from "../../../errors.js";
 import { secretService } from "../../secrets.js";
-import { isAndrecompCloudConnectorStrategy, AndrecompCloudConnectorError, type AndrecompCloudConnector } from "../../andrecomp-cloud-connector.js";
+import { isAndrecompCloudConnectorStrategy, AndrecompCloudConnectorError, type AndrecompCloudConnector } from "../../oauth-broker-types.js";
 import { LEGACY_OAUTH_BROKER_ID } from "../../oauth-broker-plugin.js";
 
 import { actorForSecret, type OAuthCredentialStore } from "./credential-store.js";

@@ -15,7 +15,7 @@ import { logger } from "../middleware/logger.js";
 import {
   AndrecompCloudConnectorError,
   type SealedConnectorEvents,
-} from "./andrecomp-cloud-connector.js";
+} from "./oauth-broker-types.js";
 import {
   normalizeWebhookBrokerError,
   payloadContainsOperatorSecret,

@@ -27,7 +27,7 @@ import {
   GMAIL_CONNECTOR_SCOPES,
   AndrecompCloudConnectorError,
   type AndrecompCloudConnector,
-} from "../services/andrecomp-cloud-connector.js";
+} from "../services/oauth-broker-types.js";
 import {
   isSensitivePluginRpcMethod,
   sanitizeSensitiveRpcError,

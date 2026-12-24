@@ -1,7 +1,7 @@
 import type { Db, chatEndpoints } from "@andrecomp/db";
 import { chatEndpoints as endpoints } from "@andrecomp/db";
 import { and, eq, sql } from "drizzle-orm";
-import type { SealedConnectorEvents } from "./andrecomp-cloud-connector.js";
+import type { SealedConnectorEvents } from "./oauth-broker-types.js";
 
 type Event = SealedConnectorEvents["events"][number];
 type Endpoint = typeof chatEndpoints.$inferSelect;

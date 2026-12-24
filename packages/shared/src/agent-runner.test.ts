@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { agentHarnessType, agentRuntimeSettingsHarness, andrecompRunnerCreationLifecycle, andrecompRunnerProfileForHarness } from "./agent-runner.js";
+import {
+  agentHarnessType,
+  agentRuntimeSettingsHarness,
+  isProviderApiPlacementAgent,
+  isProviderApiRunnerProvider,
+  andrecompRunnerCreationLifecycle,
+  andrecompRunnerProfileForHarness,
+} from "./agent-runner.js";
 
 describe("Cursor Cloud harness identity", () => {
   it("retains its cloud identity across the explicit runner selection", () => {
@@ -21,5 +28,40 @@ describe("andrecompRunnerCreationLifecycle", () => {
     for (const harness of ["pi_local", "grok_local", "cursor_cloud"]) {
       expect(andrecompRunnerCreationLifecycle(andrecompRunnerProfileForHarness(harness)!)).toEqual({ lifecycleMode: "per_turn" });
     }
+  });
+});
+
+describe("ProviderApiPlacement helpers", () => {
+  it("recognizes provider-API runner providers and agent configs", () => {
+    expect(isProviderApiRunnerProvider("azure_foundry")).toBe(true);
+    expect(isProviderApiRunnerProvider("cursor_cloud")).toBe(true);
+    expect(isProviderApiRunnerProvider("codex")).toBe(false);
+    expect(isProviderApiRunnerProvider(null)).toBe(false);
+
+    expect(
+      isProviderApiPlacementAgent({
+        adapterType: "andrecomp_runner",
+        adapterConfig: { provider: "azure_foundry" },
+      }),
+    ).toBe(true);
+    expect(
+      isProviderApiPlacementAgent({
+        adapterType: "andrecomp_runner",
+        adapterConfig: { provider: "cursor_cloud" },
+      }),
+    ).toBe(true);
+    expect(
+      isProviderApiPlacementAgent({
+        adapterType: "andrecomp_runner",
+        adapterConfig: { provider: "codex" },
+      }),
+    ).toBe(false);
+    expect(
+      isProviderApiPlacementAgent({
+        adapterType: "codex_local",
+        adapterConfig: { provider: "azure_foundry" },
+      }),
+    ).toBe(false);
+    expect(isProviderApiPlacementAgent(null)).toBe(false);
   });
 });

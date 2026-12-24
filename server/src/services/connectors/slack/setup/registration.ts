@@ -38,7 +38,7 @@ export function slackRegistrationProjection(row: Registration): SlackRegistratio
 
 import { createSlackSetupClient } from "./provider-client.js";
 export type SlackSetupOptions = {
-  managed?: { enabled: boolean; broker: import("../../../andrecomp-cloud-connector.js").AndrecompCloudConnector };
+  managed?: { enabled: boolean; broker: import("../../../oauth-broker-types.js").AndrecompCloudConnector };
   publicOrigin: () => string | null;
   webhookOrigin: () => string | null;
   fetch?: typeof fetch;

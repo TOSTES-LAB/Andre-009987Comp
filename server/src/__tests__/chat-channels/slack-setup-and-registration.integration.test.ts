@@ -2,7 +2,7 @@ import { chatHistoryActionBlocks } from "../helpers/chat-history-proof.js";
 import { subscribeDatabaseWork } from "@andrecomp/db";
 import * as activityLogModule from "../../services/activity-log.js";
 import { chatSlackManagerGrants, chatSlackRegistrations, toolOauthStates } from "@andrecomp/db";
-import type { AndrecompCloudConnector, SealedConnectorCredentials } from "../../services/andrecomp-cloud-connector.js";
+import type { AndrecompCloudConnector, SealedConnectorCredentials } from "../../services/oauth-broker-types.js";
 import { buildSlackAppManifest, SLACK_MANAGER_SCOPES } from "@andrecomp/shared";
 import { registerChatActionWork } from "../../services/chat-action-work.js";
 import { createDeliveryWorkCoordinator } from "../../services/delivery-work-coordinator.js";

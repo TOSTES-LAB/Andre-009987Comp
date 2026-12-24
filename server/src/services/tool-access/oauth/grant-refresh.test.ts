@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Db } from "@andrecomp/db";
 import type { connectionGrants, toolConnections } from "@andrecomp/db";
 import { createOAuthGrantRefresh } from "./grant-refresh.js";
-import { AndrecompCloudConnectorError } from "../../andrecomp-cloud-connector.js";
+import { AndrecompCloudConnectorError } from "../../oauth-broker-types.js";
 import { LEGACY_OAUTH_BROKER_ID, pluginOAuthBrokerId } from "../../oauth-broker-plugin.js";
 
 type ConnectionRow = typeof toolConnections.$inferSelect;

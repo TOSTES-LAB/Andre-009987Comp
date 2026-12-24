@@ -5,7 +5,7 @@ import { mcpOauthGrants as grants, type Db } from "@andrecomp/db";
 import { installDatabaseWorkSignals } from "@andrecomp/db/work-signals";
 import { createDeliveryWorkCoordinator } from "../delivery-work-coordinator.js";
 import { DELIVERY_QUEUES, notifyDeliveryWork } from "../delivery-work-notifications.js";
-import { AndrecompCloudConnectorError } from "../andrecomp-cloud-connector.js";
+import { AndrecompCloudConnectorError } from "../oauth-broker-types.js";
 import { startMcpRevocationIndexSync } from "./revocation-index-sync.js";
 import type { McpRevocationIndexReceipt, McpRevocationIndexRequest } from "./revocation-index-contract.js";
 
@@ -14,10 +14,6 @@ vi.mock("../cloud-runtime-identity.js",()=>({getCloudRuntimeIdentity:()=>managed
 vi.mock("../cloud-stack-jws.js",async importOriginal=>{
   const actual=await importOriginal<typeof import("../cloud-stack-jws.js")>();
   return{...actual,cloudStackAuthConfigFromEnv:()=>undefined,createCloudStackJwsClient:vi.fn()};
-});
-vi.mock("../andrecomp-cloud-connector.js",async importOriginal=>{
-  const actual=await importOriginal<typeof import("../andrecomp-cloud-connector.js")>();
-  return{...actual,andrecompCloudConnectorConfigFromEnv:()=>undefined,createAndrecompCloudConnector:vi.fn()};
 });
 beforeEach(()=>{managed.value=null;});
 afterEach(()=>{vi.useRealTimers();});

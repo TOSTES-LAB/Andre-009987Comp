@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull, like, or } from "drizzle-orm";
 import { tailscaleConnections, type Db } from "@andrecomp/db";
 import { badRequest, notFound, unprocessable } from "../../../errors.js";
-import { AndrecompCloudConnectorError, type AndrecompCloudConnector } from "../../andrecomp-cloud-connector.js";
+import { AndrecompCloudConnectorError, type AndrecompCloudConnector } from "../../oauth-broker-types.js";
 import { LEGACY_OAUTH_BROKER_ID, parsePinnedOAuthBrokerId, resolveOAuthBrokerConnector } from "../../oauth-broker-plugin.js";
 import type { PluginWorkerManager } from "../../plugin-worker-manager.js";
 import { secretService } from "../../secrets.js";

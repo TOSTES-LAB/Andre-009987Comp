@@ -17,7 +17,7 @@ import { companies, agents, connectionGrants, issueThreadInteractions, toolConne
 import type { ConnectionGrantKind, ToolOAuthStartResult } from "@andrecomp/shared";
 import { getConnectableAppDefinition } from "@andrecomp/shared";
 import { badRequest, conflict, forbidden, notFound, tooManyRequests, unprocessable } from "../../../errors.js";
-import { isAndrecompCloudConnectorStrategy, AndrecompCloudConnectorError, andrecompCloudConnectorConsentAllowed, type AndrecompCloudConnector, type AndrecompCloudMcpOAuthRelayConfig } from "../../andrecomp-cloud-connector.js";
+import { isAndrecompCloudConnectorStrategy, AndrecompCloudConnectorError, andrecompCloudConnectorConsentAllowed, type AndrecompCloudConnector, type AndrecompCloudMcpOAuthRelayConfig } from "../../oauth-broker-types.js";
 import { isPluginOAuthBrokerId } from "../../oauth-broker-plugin.js";
 import { deriveVercelConnectSubject, vercelConnectCallbackUrl, VercelConnectClientError, type VercelConnectClient } from "../../vercel-connect.js";
 

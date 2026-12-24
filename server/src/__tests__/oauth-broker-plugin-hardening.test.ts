@@ -32,10 +32,8 @@ import {
 import {
   GMAIL_CONNECTOR_SCOPES,
   AndrecompCloudConnectorError,
-  andrecompCloudConnectorConfigFromEnv,
-  createAndrecompCloudConnector,
   type AndrecompCloudConnector,
-} from "../services/andrecomp-cloud-connector.js";
+} from "../services/oauth-broker-types.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
 import { toolAccessService } from "../services/tool-access.js";
 import { createGitHubGrantContinuity } from "../services/tool-access/github-grant-continuity.js";
@@ -312,15 +310,7 @@ describe("oauth-broker-plugin hardening", () => {
     });
   });
 
-  it("does not let incomplete legacy connector env settings block a healthy OAuth broker plugin", async () => {
-    vi.stubEnv("ANDRECOMP_CLOUD_CONNECTOR_BASE_URL", "https://legacy.andrecomp.example");
-    vi.stubEnv("ANDRECOMP_CLOUD_CONNECTOR_INSTANCE_ID", "inst-incomplete");
-    vi.stubEnv("ANDRECOMP_CLOUD_CONNECTOR_SIGNING_PRIVATE_KEY", "");
-    vi.stubEnv("ANDRECOMP_CLOUD_CONNECTOR_SEAL_KEY", "");
-
-    // Prove the legacy env really is incomplete and throws if eagerly evaluated.
-    expect(() => andrecompCloudConnectorConfigFromEnv()).toThrow(AndrecompCloudConnectorError);
-
+  it("does not let incomplete legacy connector hooks block a healthy OAuth broker plugin", async () => {
     const db = readyPluginDb();
     const { manager } = createFakeWorkerManager(PLUGIN_ID, async (method, params) => {
       if (method === "getOAuthBrokerStatus") {
@@ -361,8 +351,7 @@ describe("oauth-broker-plugin hardening", () => {
     });
 
     const getLegacyConnector = vi.fn(() => {
-      const config = andrecompCloudConnectorConfigFromEnv();
-      return config ? createAndrecompCloudConnector({ config }) : null;
+      throw new AndrecompCloudConnectorError("Legacy connector misconfigured", "CONNECTOR_CONFIG_INCOMPLETE");
     });
 
     // Unpinned plugin selection succeeds without evaluating legacy connector settings.

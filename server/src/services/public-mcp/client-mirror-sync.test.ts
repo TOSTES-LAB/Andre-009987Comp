@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mcpOauthClientMirrorState as state, mcpOauthClients as clients, mcpOauthClientChanges as changes, mcpOauthDeviceRequests as devices, type Db } from "@andrecomp/db";
 import { installDatabaseWorkSignals } from "@andrecomp/db/work-signals";
 import { createDeliveryWorkCoordinator } from "../delivery-work-coordinator.js";
-import { AndrecompCloudConnectorError } from "../andrecomp-cloud-connector.js";
+import { AndrecompCloudConnectorError } from "../oauth-broker-types.js";
 import { mcpClientMirrorGeneration, type McpClientMirrorReceipt, type McpClientMirrorRequest } from "./client-mirror-contract.js";
 import { prepareMcpClientMutation } from "./client-mirror-mutations.js";
 import { startMcpClientMirrorSync } from "./client-mirror-sync.js";
@@ -40,16 +40,6 @@ vi.mock("../cloud-stack-jws.js", async importOriginal => {
     signPrivateKey: "unused",
     sealPrivateKey: "unused",
   } : undefined, createCloudStackJwsClient: vi.fn() };
-});
-vi.mock("../andrecomp-cloud-connector.js", async importOriginal => {
-  const actual = await importOriginal<typeof import("../andrecomp-cloud-connector.js")>();
-  return { ...actual, andrecompCloudConnectorConfigFromEnv: () => dot.connectorInstanceId ? {
-    instanceId: dot.connectorInstanceId,
-    baseUrl: "https://connector.example.test",
-    environment: "test",
-    signPrivateKey: "unused",
-    sealPrivateKey: "unused",
-  } : undefined, createAndrecompCloudConnector: vi.fn() };
 });
 
 type MirrorRow = {

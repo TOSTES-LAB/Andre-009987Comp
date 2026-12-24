@@ -30,7 +30,7 @@ import {
   type AndrecompCloudConnectorProfileId,
   type AndrecompCloudConnectorProvider,
   type SealedConnectorCredentials,
-} from "./andrecomp-cloud-connector.js";
+} from "./oauth-broker-types.js";
 import type {
   AndrecompCloudMcpOAuthRelayConfig,
   AndrecompCloudMcpOAuthRelaySession,

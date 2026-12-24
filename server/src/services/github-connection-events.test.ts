@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { chatEndpoints, type Db } from "@andrecomp/db";
 import { githubConnectionEventService } from "./github-connection-events.js";
 import { registerSlackFormWorkOwner } from "./chat-channels/slack/form-owner.js";
-import type { AndrecompCloudConnector } from "./andrecomp-cloud-connector.js";
+import type { WebhookBrokerConnector } from "./webhook-broker-plugin.js";
 
 function fixture(push = false, forcePolling = false) {
   let time = Date.parse("2026-09-04T12:00:00Z"), negotiated = push;
@@ -18,8 +18,8 @@ function fixture(push = false, forcePolling = false) {
   const select = vi.fn(() => ({ from: (table: unknown) => table === chatEndpoints
     ? { where: () => result(bots) }
     : { innerJoin: () => ({ where: () => result(bindings) }) } }));
-  const leaseEvents = vi.fn<AndrecompCloudConnector["leaseEvents"]>().mockResolvedValue(null);
-  const connector = { leaseEvents, eventWakeVersion: () => negotiated ? 1 : null } as unknown as AndrecompCloudConnector;
+  const leaseEvents = vi.fn<WebhookBrokerConnector["leaseEvents"]>().mockResolvedValue(null);
+  const connector = { leaseEvents, acknowledgeEvents: vi.fn(async () => 0), eventWakeVersion: () => negotiated ? 1 : null } as unknown as WebhookBrokerConnector;
   const db = { select } as unknown as Db;
   const service = githubConnectionEventService(db, { connector, env: forcePolling ? { ANDRECOMP_GITHUB_EVENT_POLLING: "1" } : {}, now: () => new Date(time) });
   return { db, service, leaseEvents, select, bots, bindings, advance: (ms: number) => { time += ms; }, confirm: (value: boolean) => { negotiated = value; } };

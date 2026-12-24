@@ -43,6 +43,7 @@ import {
 } from "./workspaces.js";
 import { recordLegacyWorkspaceRestoreFailure } from "../legacy-execution-recovery.js";
 import { configuredEnvironmentProjection } from "../../vendor/andrecomp-runner/index.js";
+import { isRemoteSandboxExecutionTarget } from "@andrecomp/adapter-utils/execution-target";
 import { observabilitySecretValues } from "@andrecomp/adapter-utils/agent-observability";
 import { buildAgentIdentityEnv } from "@andrecomp/adapter-utils/server-utils";
 import { externalObjectService } from "../external-objects.js";
@@ -300,6 +301,12 @@ export async function dispatchWithAdmissionTiming<T>(
     return dispatch(markDispatchStarted);
   });
   return measureRunPhase("execution.dispatch_admission", () => admit(providerDispatch));
+}
+
+export function shouldAttachProjectToolsMcpServer(
+  executionTarget: { kind?: string; transport?: string } | null | undefined,
+): boolean {
+  return !isRemoteSandboxExecutionTarget(executionTarget);
 }
 
 export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExecutionInput): Promise<HeartbeatRuntimeExecutionResult> {
@@ -1018,7 +1025,12 @@ export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExe
           connectionId: "andrecomp-runtime-tools",
         });
       }
-      if (authToken && configuredAndrecompApiBaseUrl() && issueRef) {
+      if (
+        authToken &&
+        configuredAndrecompApiBaseUrl() &&
+        issueRef &&
+        shouldAttachProjectToolsMcpServer(executionTarget)
+      ) {
         runtimeMcpServers.unshift({ name: "Andrecomp projects", url: `${andrecompApiBaseUrl()}/api/mcp/project-tools`,
           token: authToken, connectionId: "andrecomp-project-tools" });
       }

@@ -5,7 +5,7 @@ import { companies, companySecrets, createDb, tailscaleConnections, type Db } fr
 import { eq, sql } from "drizzle-orm";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "../../../__tests__/helpers/embedded-postgres.js";
 import { tailscaleConnectionService } from "./connections.js";
-import type { AndrecompCloudConnector } from "../../andrecomp-cloud-connector.js";
+import type { AndrecompCloudConnector } from "../../oauth-broker-types.js";
 import { secretService } from "../../secrets.js";
 import { createIsolatedTestHome } from "../../../__tests__/helpers/isolated-test-home.js";
 import { tailscaleNetworks } from "./network.js";

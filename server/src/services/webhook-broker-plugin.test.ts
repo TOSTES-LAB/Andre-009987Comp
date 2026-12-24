@@ -17,7 +17,7 @@ import { JsonRpcCallError, PLUGIN_RPC_ERROR_CODES } from "@andrecomp/plugin-sdk"
 import { BUNDLED_CATALOG_ROOT_ENV_VAR } from "./bundled-plugins.js";
 import { distributionBundleDigest } from "./distribution-plugin-catalog.js";
 import { MANAGED_CONFIG_ENV_KEY } from "./managed-config.js";
-import { AndrecompCloudConnectorError } from "./andrecomp-cloud-connector.js";
+import { AndrecompCloudConnectorError } from "./oauth-broker-types.js";
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import {
   createWebhookBrokerConnectorFromPlugin,

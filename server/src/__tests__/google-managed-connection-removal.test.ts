@@ -23,7 +23,7 @@ import { toolAccessRoutes } from "../routes/tool-access.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
 import { errorHandler } from "../middleware/index.js";
 import { logger } from "../middleware/logger.js";
-import { AndrecompCloudConnectorError, type AndrecompCloudConnector } from "../services/andrecomp-cloud-connector.js";
+import { AndrecompCloudConnectorError, type AndrecompCloudConnector } from "../services/oauth-broker-types.js";
 import { localEncryptedProvider } from "../secrets/local-encrypted-provider.js";
 import { accessService } from "../services/access.js";
 import { createToolGatewayService } from "../services/tool-gateway.js";

@@ -11,7 +11,7 @@ import {
   mcpRemoteHeaderRejectionMessage,
 } from "@andrecomp/shared";
 import { badRequest, unprocessable } from "../../errors.js";
-import { isAndrecompCloudConnectorStrategy } from "../andrecomp-cloud-connector.js";
+import { isAndrecompCloudConnectorStrategy } from "../oauth-broker-types.js";
 import { honchoManagedArguments } from "../honcho-connection.js";
 import { assertGoogleChatToolArgumentsSupported, googleChatToolInputSchema } from "../google-chat-tool-policy.js";
 import { gmailArchiveToolInputSchema } from "../gmail-archive-tool-policy.js";
