@@ -78,6 +78,7 @@ COPY packages/kv-demo-mcp-server/package.json packages/kv-demo-mcp-server/
 COPY packages/mcp-server/package.json packages/mcp-server/
 COPY packages/andrecomp-eval-kernel/package.json packages/andrecomp-eval-kernel/
 COPY packages/andrecomp-runner/package.json packages/andrecomp-runner/
+COPY packages/routines-catalog/package.json packages/routines-catalog/
 COPY packages/skills-catalog/package.json packages/skills-catalog/
 COPY packages/tailscale-https-broker/package.json packages/tailscale-https-broker/
 COPY packages/teams-catalog/package.json packages/teams-catalog/

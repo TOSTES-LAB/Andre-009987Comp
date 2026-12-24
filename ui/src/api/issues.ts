@@ -6,11 +6,14 @@ import type { IssueSummary } from "@andrecomp/shared";
 import type { ExecutionReconciliation } from "@andrecomp/shared";
 import type { IssueContextUsage } from "@andrecomp/shared";
 import type {
+  AcceptRoutineTemplateOfferInput,
   AcceptedPlanDecompositionSummary,
   AskUserQuestionsAnswer,
   Approval,
   CompactIssue,
+  DeclineRoutineTemplateOfferInput,
   InboxMineSnapshot,
+  InstallRoutineTemplateResult,
   CreateIssueTreeHold,
   DocumentRevision,
   ExactDocumentRevision,
@@ -40,6 +43,7 @@ import type {
   IssueTreeHold,
   IssueWatchdog,
   IssueWorkProduct,
+  RecommendRoutineTemplateInteraction,
   RunnerGoalActionAccepted,
   RunnerGoalActionRequest,
   RunnerGoalProjection,
@@ -727,6 +731,39 @@ export const issuesApi = {
     api.post<IssueThreadInteraction>(
       `/issues/${id}/interactions/${interactionId}/decision`,
       decision,
+    ),
+  acceptRoutineTemplateOffer: (
+    issueId: string,
+    interactionId: string,
+    body: AcceptRoutineTemplateOfferInput,
+  ) =>
+    api.post<
+      {
+        interaction: RecommendRoutineTemplateInteraction;
+        installed?: InstallRoutineTemplateResult;
+        routine?: InstallRoutineTemplateResult["routine"];
+        triggerId?: string | null;
+        cadenceLabel?: string;
+        timezone?: string;
+        startPaused?: boolean;
+      }
+    >(
+      `/issues/${issueId}/routine-template-offers/${interactionId}/accept`,
+      body,
+    ),
+  declineRoutineTemplateOffer: (
+    issueId: string,
+    interactionId: string,
+    body?: DeclineRoutineTemplateOfferInput,
+  ) =>
+    api.post<RecommendRoutineTemplateInteraction>(
+      `/issues/${issueId}/routine-template-offers/${interactionId}/decline`,
+      body ?? {},
+    ),
+  undoDeclineRoutineTemplateOffer: (issueId: string, interactionId: string) =>
+    api.post<RecommendRoutineTemplateInteraction>(
+      `/issues/${issueId}/routine-template-offers/${interactionId}/undo-decline`,
+      {},
     ),
   getComment: (id: string, commentId: string, options?: RequestOptions) =>
     api.get<IssueComment>(`/issues/${id}/comments/${encodeURIComponent(commentId)}`, options),

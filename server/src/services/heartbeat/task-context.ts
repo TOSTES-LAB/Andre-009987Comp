@@ -49,7 +49,7 @@ export interface HeartbeatTaskContextInput {
   policy: {
     recovering?: boolean;
     trustPreset: Pick<TrustPresetResolution, "kind">;
-    experimentalInstanceSettings: { enableSimplifiedEnglishInteractions?: boolean; enableConferenceRoomChat?: boolean; enableResponsibilities?: boolean; enableCodeMode?: boolean; enableInteractiveDecisionViews?: boolean };
+    experimentalInstanceSettings: { enableSimplifiedEnglishInteractions?: boolean; enableConferenceRoomChat?: boolean; enableResponsibilities?: boolean; enableInstallableRoutines?: boolean; enableCodeMode?: boolean; enableInteractiveDecisionViews?: boolean };
   };
   services: {
     issuesSvc: Pick<ReturnType<typeof issueService>, "getAncestors">;
@@ -593,6 +593,7 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
   // must also reach resumed turns. Rebuild it from server records each wake.
   const liveVoiceTaskPrefix = liveVoiceGuidance ? `${liveVoiceGuidance}\n\n` : "";
   context.andrecompResponsibilitiesEnabled = experimentalInstanceSettings.enableResponsibilities === true;
+  context.andrecompInstallableRoutinesEnabled = experimentalInstanceSettings.enableInstallableRoutines === true;
   context.andrecompCodeModeEnabled = experimentalInstanceSettings.enableCodeMode === true;
   context.andrecompInteractiveDecisionViewsEnabled = true;
   const assignmentPrefix = liveVoiceTaskPrefix;

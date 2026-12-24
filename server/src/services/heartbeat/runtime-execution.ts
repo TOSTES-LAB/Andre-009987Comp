@@ -798,6 +798,7 @@ export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExe
             );
             return executeAndrecompNativeSession({
               responsibilitiesEnabled: context.andrecompResponsibilitiesEnabled === true,
+              installableRoutinesEnabled: context.andrecompInstallableRoutinesEnabled === true,
               codeModeEnabled: context.andrecompCodeModeEnabled === true,
               interactiveDecisionViewsEnabled: context.andrecompInteractiveDecisionViewsEnabled === true,
               db,

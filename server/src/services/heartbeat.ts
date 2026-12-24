@@ -4213,6 +4213,7 @@ export function heartbeatService(
               managedAiRuntime,
               codeModeEnabled: context.andrecompCodeModeEnabled === true,
               interactiveDecisionViewsEnabled: context.andrecompInteractiveDecisionViewsEnabled === true,
+              installableRoutinesEnabled: context.andrecompInstallableRoutinesEnabled === true,
             },
             recovery: runOptions,
             trace: { providerTraceRequested, providerTraceCapture },

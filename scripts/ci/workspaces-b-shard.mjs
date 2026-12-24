@@ -22,6 +22,7 @@ export const WORKSPACES_B_PROJECT_DURATIONS_MS = Object.freeze({
   "@andrecomp/adapter-pi-local": 2_300,
   "@andrecomp/adapter-cursor-cloud": 2_300,
   "@andrecomp/skills-catalog": 1_600,
+  "@andrecomp/routines-catalog": 1_000,
   "@andrecomp/create-andrecomp-plugin": 700,
 });
 

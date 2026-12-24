@@ -35,6 +35,7 @@ const serverTestsDir = path.join(repoRoot, "server", "src", "__tests__");
 const serverScriptsDir = path.join(repoRoot, "server", "scripts");
 const nonServerProjects = [
   "@andrecomp/shared",
+  "@andrecomp/routines-catalog",
   "@andrecomp/skills-catalog",
   "@andrecomp/db",
   "@andrecomp/adapter-utils",
