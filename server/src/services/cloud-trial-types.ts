@@ -152,7 +152,7 @@ export function createCloudTrialState(opts: CloudTrialStateOptions = {}) {
     }
   }
 
-  function configuredDefaultModel(): string {
+  function configuredDefaultModel(): string | null {
     return resolveCloudTrialModel(env.ANDRECOMP_CLOUD_TRIAL_MODEL);
   }
 

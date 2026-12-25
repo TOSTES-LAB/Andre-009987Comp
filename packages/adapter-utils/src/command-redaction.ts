@@ -278,7 +278,7 @@ function isOrdinaryDiagnosticEnvSetting(key: string, value: string): boolean {
     /^\d+$/.test(value)) return true;
   return (name === "BASE_URL" && value === "/") ||
     (/(?:^|_)MODE$/.test(name) && /^(?:test|development|production|safe)$/.test(value)) ||
-    (name === "ANDRECOMP_SENTRY_RUN_FAILURES" && /^(?:off|unexpected|all)$/.test(value));
+    ((name === "ANDRECOMP_RUN_FAILURE_REPORTING" || name === "ANDRECOMP_SENTRY_RUN_FAILURES") && /^(?:off|unexpected|all)$/.test(value));
 }
 
 /** In the host process environment, an undeclared value under an

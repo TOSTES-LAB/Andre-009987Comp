@@ -174,12 +174,14 @@ export function onboardingSeedService(db: Db) {
               .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.connectionPurpose, "ai")))
               .limit(1)
           : [];
-        const useCloudTrial =
-          effectiveOnboarding.trialInferenceEnabled && existingAiConnections.length === 0;
-        const adapterType = useCloudTrial ? "andrecomp_runner" : seededAgentAdapterType();
         const trialModel = resolveCloudTrialModel(
           effectiveOnboarding.trialModel ?? process.env.ANDRECOMP_CLOUD_TRIAL_MODEL,
         );
+        const useCloudTrial =
+          effectiveOnboarding.trialInferenceEnabled &&
+          existingAiConnections.length === 0 &&
+          trialModel !== null;
+        const adapterType = useCloudTrial ? "andrecomp_runner" : seededAgentAdapterType();
         const adapterConfig = useCloudTrial
           ? {
               ...seededAgentAdapterConfig("andrecomp_runner"),

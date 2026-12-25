@@ -119,7 +119,6 @@ export const storybookAuthSession: AuthSession = {
     email: "riley@andrecomp.local",
     image: null,
   },
-  sentryDsn: null,
 };
 
 export const storybookAgents: Agent[] = [
