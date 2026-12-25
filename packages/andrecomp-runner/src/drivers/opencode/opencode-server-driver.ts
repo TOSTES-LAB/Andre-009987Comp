@@ -420,6 +420,7 @@ export class OpenCodeServerDriver implements HarnessDriver {
         reason: redact(String(error), [
           this.#options.environment?.OPENROUTER_API_KEY,
           this.#options.environment?.ANDRECOMP_AI_PROVIDER_KEY,
+          this.#options.environment?.ANDRECOMP_AI_PROXY_TOKEN,
           this.#options.environment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN,
           ...OPENCODE_DIRECT_PROVIDER_API_KEY_ENV_KEYS.map(
             (key) => this.#options.environment?.[key],
@@ -3565,6 +3566,7 @@ async function startRuntime(input: {
         activeBridge.secret,
         providerEnvironment.OPENROUTER_API_KEY,
         providerEnvironment.ANDRECOMP_AI_PROVIDER_KEY,
+        providerEnvironment.ANDRECOMP_AI_PROXY_TOKEN,
         providerEnvironment.ANDRECOMP_OPENROUTER_PROXY_TOKEN,
         providerRoute?.key,
         ...OPENCODE_DIRECT_PROVIDER_API_KEY_ENV_KEYS.map(key => input.options.environment?.[key]),

@@ -122,7 +122,9 @@ const support = await getEmbeddedPostgresTestSupport();
 
   function expectPrivateFieldsAbsent(spans: ReadableSpan[]) {
     for (const span of spans) {
-      expect(Object.keys(span.attributes)).toEqual(["andrecomp.task.run.run_id"]);
+      expect(Object.keys(span.attributes)).toEqual(span.name === "task.execution_attempt"
+      ? ["andrecomp.task.run.run_id", "andrecomp.task.run.attempt_class", "andrecomp.task.run.input_class", "andrecomp.task.run.worktree_state"]
+      : ["andrecomp.task.run.run_id"]);
       expect(span.events).toEqual([]);
       expect(span.status.message).toBeUndefined();
     }

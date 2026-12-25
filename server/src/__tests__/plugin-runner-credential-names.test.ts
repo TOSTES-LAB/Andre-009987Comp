@@ -67,6 +67,8 @@ describe("plugin Runner provider credential names", () => {
     const internalProxyEnvKeys = new Set([
       "ANDRECOMP_AI_PROVIDER_URL",
       "ANDRECOMP_AI_PROVIDER_KEY",
+      "ANDRECOMP_AI_PROXY_BASE_URL",
+      "ANDRECOMP_AI_PROXY_TOKEN",
       "ANDRECOMP_OPENROUTER_PROXY_URL",
       "ANDRECOMP_OPENROUTER_PROXY_TOKEN",
     ]);

@@ -49,6 +49,9 @@ export const SANDBOX_STARTUP_SPAN_ATTR_PREFIX = "andrecomp.sandbox.startup.";
 
 export const EXECUTION_PREPARATION_SPAN_ATTRS = {
   runId: "andrecomp.task.run.run_id",
+  attemptClass: "andrecomp.task.run.attempt_class",
+  inputClass: "andrecomp.task.run.input_class",
+  worktreeState: "andrecomp.task.run.worktree_state",
   fileCount: "andrecomp.execution.fileCount",
   bytes: "andrecomp.execution.bytes",
   catalogEntryCount: "andrecomp.execution.catalogEntryCount",

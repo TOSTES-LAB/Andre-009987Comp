@@ -112,6 +112,7 @@ describeDatabase("runtime skill observability", () => {
     expect(lifecycle.indexOf("end:skills.version.materialize")).toBeLessThan(lifecycle.indexOf("start:skills.consume"));
     expect(new Set(spans.map(value => value.spanContext().traceId)).size).toBe(1);
     expect(spans.every(value => Object.keys(value.attributes).every(key => [
+      ...(value.name === "task.execution_attempt" ? ["andrecomp.task.run.input_class", "andrecomp.task.run.attempt_class", "andrecomp.task.run.worktree_state"] : []),
       "andrecomp.task.run.run_id", "andrecomp.execution.fileCount", "andrecomp.execution.bytes",
     ].includes(key)))).toBe(true);
   }, 30_000);

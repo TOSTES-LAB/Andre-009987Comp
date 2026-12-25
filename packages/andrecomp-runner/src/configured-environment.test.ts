@@ -1,5 +1,6 @@
 import { CERTIFICATE_ENVIRONMENT_KEYS, CONFIGURED_ENVIRONMENT_KEYS, SECRET_ENVIRONMENT_KEYS, configuredEnvironment, configuredEnvironmentProjection, configuredSecretEnvironment } from './configured-environment.js';
 import { describe, expect, it, vi } from 'vitest';
+import { resolveOpenCodeProviderRoute } from './drivers/opencode/provider-proxy.js';
 import { createSanitizedCodexEnvironment } from './drivers/codex/app-server-transport.js';
 import { createIsolatedCodexAppServerArgs } from './drivers/codex/codex-security-config.js';
 import { createCapabilityRunnerdProviderEnvironment } from './live/runnerd-codex-transport.js';
@@ -149,10 +150,14 @@ describe("configured environment authority", () => {
 
   it("forwards explicit OpenRouter starter proxy credentials through runner spawn and OpenCode without ambient bleed", () => {
     const proxyEnv = {
+      ANDRECOMP_AI_PROXY_BASE_URL: "http://127.0.0.1:3100/api/internal/cloud-inference/v1",
+      ANDRECOMP_AI_PROXY_TOKEN: "pctrial_generic_token_value",
       ANDRECOMP_OPENROUTER_PROXY_URL: "http://127.0.0.1:3100/api/internal/cloud-inference/v1",
       ANDRECOMP_OPENROUTER_PROXY_TOKEN: "pctrial_test_token_value",
     };
     const projected = configuredEnvironmentProjection({ ...proxyEnv, CUSTOM_FLAG: "ok" });
+    expect(projected.ANDRECOMP_AI_PROXY_BASE_URL).toBeUndefined();
+    expect(projected.ANDRECOMP_AI_PROXY_TOKEN).toBeUndefined();
     expect(projected.ANDRECOMP_OPENROUTER_PROXY_URL).toBeUndefined();
     expect(projected.ANDRECOMP_OPENROUTER_PROXY_TOKEN).toBeUndefined();
     expect(JSON.parse(projected[CONFIGURED_ENVIRONMENT_KEYS]!)).toEqual(["CUSTOM_FLAG"]);
@@ -188,6 +193,8 @@ describe("configured environment authority", () => {
     });
     expect(prepared).toMatchObject(proxyEnv);
 
+    vi.stubEnv("ANDRECOMP_AI_PROXY_BASE_URL", "http://ambient-generic.invalid");
+    vi.stubEnv("ANDRECOMP_AI_PROXY_TOKEN", "pctrial_ambient_generic");
     vi.stubEnv("ANDRECOMP_OPENROUTER_PROXY_URL", "http://ambient.invalid");
     vi.stubEnv("ANDRECOMP_OPENROUTER_PROXY_TOKEN", "pctrial_ambient");
     try {
@@ -199,11 +206,47 @@ describe("configured environment authority", () => {
         runtimeContextPath: "/isolated/context",
         hasRuntimeContext: false,
       });
+      expect(ambientPrepared.ANDRECOMP_AI_PROXY_BASE_URL).toBeUndefined();
+      expect(ambientPrepared.ANDRECOMP_AI_PROXY_TOKEN).toBeUndefined();
       expect(ambientPrepared.ANDRECOMP_OPENROUTER_PROXY_URL).toBeUndefined();
       expect(ambientPrepared.ANDRECOMP_OPENROUTER_PROXY_TOKEN).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("prefers vendor-neutral ANDRECOMP_AI_PROXY_* over legacy ANDRECOMP_OPENROUTER_PROXY_* in OpenCode provider routing", () => {
+    const genericPreferred = resolveOpenCodeProviderRoute("openrouter", undefined, {
+      ANDRECOMP_AI_PROXY_BASE_URL: "https://generic-proxy.example.test/v1",
+      ANDRECOMP_AI_PROXY_TOKEN: "pctrial_generic",
+      ANDRECOMP_OPENROUTER_PROXY_URL: "https://legacy-proxy.example.test/v1",
+      ANDRECOMP_OPENROUTER_PROXY_TOKEN: "pctrial_legacy",
+    });
+    expect(genericPreferred).toMatchObject({
+      protocol: "openai_compatible_gateway",
+      baseUrl: "https://generic-proxy.example.test/v1",
+      key: "pctrial_generic",
+    });
+
+    const genericOnly = resolveOpenCodeProviderRoute("openrouter", undefined, {
+      ANDRECOMP_AI_PROXY_BASE_URL: "https://generic-only.example.test/v1",
+      ANDRECOMP_AI_PROXY_TOKEN: "pctrial_only",
+    });
+    expect(genericOnly).toMatchObject({
+      protocol: "openai_compatible_gateway",
+      baseUrl: "https://generic-only.example.test/v1",
+      key: "pctrial_only",
+    });
+
+    const legacyFallback = resolveOpenCodeProviderRoute("openrouter", undefined, {
+      ANDRECOMP_OPENROUTER_PROXY_URL: "https://legacy-only.example.test/v1",
+      ANDRECOMP_OPENROUTER_PROXY_TOKEN: "pctrial_legacy_only",
+    });
+    expect(legacyFallback).toMatchObject({
+      protocol: "openai_compatible_gateway",
+      baseUrl: "https://legacy-only.example.test/v1",
+      key: "pctrial_legacy_only",
+    });
   });
 });
 

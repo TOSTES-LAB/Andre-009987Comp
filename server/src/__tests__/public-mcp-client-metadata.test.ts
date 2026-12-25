@@ -81,24 +81,20 @@ describe("assistant invitation content", () => {
     expect(renderMcpSetup(resource, company.id)).not.toContain(company.name);
   });
 
-  it("instructs assistants and users to replace stale warm-pool pool-* MCP entries instead of keeping them", () => {
-    const resource = "https://acme.andrecomp.app/mcp/andrecomp";
+  it("keeps MCP setup instructions generic with no hardcoded Cloud pool-* URLs", () => {
+    const resource = "https://andrecomp.example/mcp/andrecomp";
     const markdown = mcpSetupMarkdown(resource);
     const html = renderMcpSetup(resource);
-    const claudeSteps = mcpSetupSteps(resource, "claude").map((step) => step.text).join("\n");
-    const codexSteps = mcpSetupSteps(resource, "codex").map((step) => step.text).join("\n");
-    const opencodeSteps = mcpSetupSteps(resource, "opencode").map((step) => step.text).join("\n");
+    const allStepText = (["codex", "claude", "opencode", "browser", "headless", "other"] as const)
+      .flatMap((assistant) => mcpSetupSteps(resource, assistant).map((step) => step.text))
+      .join("\n");
 
-    expect(markdown).toContain("`https://pool-*.andrecomp.app/...`");
-    expect(markdown).toContain("`https://pool-*.staging.andrecomp.app/...`");
-    expect(markdown).toMatch(/remove and replace/i);
-    expect(claudeSteps).toContain("claude mcp remove andrecomp");
-    expect(claudeSteps).toMatch(/pool-\*/i);
-    expect(codexSteps).toContain("codex mcp remove andrecomp");
-    expect(codexSteps).toMatch(/pool-\*/i);
-    expect(opencodeSteps).toMatch(/pool-\*/i);
-    expect(html).toContain("<code>https://pool-*.andrecomp.app/...</code>");
-    expect(html).toContain("<code>https://pool-*.staging.andrecomp.app/...</code>");
-    expect(html).toMatch(/remove and replace/i);
+    for (const output of [markdown, html, allStepText]) {
+      expect(output).not.toContain("pool-*.andrecomp.app");
+      expect(output).not.toContain("pool-*.staging.andrecomp.app");
+      expect(output).not.toMatch(/warm-pool/i);
+    }
+    expect(markdown).toContain("use a distinct server name");
+    expect(html).toContain("use a distinct server name");
   });
 });

@@ -16604,10 +16604,19 @@ async function executeAndrecompNativeSessionAttempt(
                   : false,
               openRouterProxyDigest:
                 input.execution.provider.kind === "opencode" &&
-                (input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL?.trim() || input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN?.trim())
+                (input.runnerEnvironment?.ANDRECOMP_AI_PROXY_BASE_URL?.trim() ||
+                  input.runnerEnvironment?.ANDRECOMP_AI_PROXY_TOKEN?.trim() ||
+                  input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL?.trim() ||
+                  input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN?.trim())
                   ? nativeSha256({
-                      url: input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL ?? "",
-                      token: input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN ?? "",
+                      url:
+                        input.runnerEnvironment?.ANDRECOMP_AI_PROXY_BASE_URL ??
+                        input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL ??
+                        "",
+                      token:
+                        input.runnerEnvironment?.ANDRECOMP_AI_PROXY_TOKEN ??
+                        input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN ??
+                        "",
                     })
                   : null,
               lifecycleMode: input.execution.session.lifecyclePolicy.mode,
@@ -22775,10 +22784,19 @@ async function createRunnerdBackendWithinSessionClaim(
         : false,
       openRouterProxyDigest:
         provider.kind === "opencode" &&
-        (input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL?.trim() || input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN?.trim())
+        (input.runnerEnvironment?.ANDRECOMP_AI_PROXY_BASE_URL?.trim() ||
+          input.runnerEnvironment?.ANDRECOMP_AI_PROXY_TOKEN?.trim() ||
+          input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL?.trim() ||
+          input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN?.trim())
           ? nativeSha256({
-              url: input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL ?? "",
-              token: input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN ?? "",
+              url:
+                input.runnerEnvironment?.ANDRECOMP_AI_PROXY_BASE_URL ??
+                input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_URL ??
+                "",
+              token:
+                input.runnerEnvironment?.ANDRECOMP_AI_PROXY_TOKEN ??
+                input.runnerEnvironment?.ANDRECOMP_OPENROUTER_PROXY_TOKEN ??
+                "",
             })
           : null,
       lifecycleMode: input.execution.session.lifecyclePolicy.mode,
