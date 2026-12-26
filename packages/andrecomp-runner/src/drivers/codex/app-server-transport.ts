@@ -282,6 +282,14 @@ export function createSanitizedCodexEnvironment(
   ]) {
     if (explicit?.[key] !== undefined) environment[key] = explicit[key];
   }
+  for (const key of [
+    "ANDRECOMP_AI_PROVIDER_URL",
+    "ANDRECOMP_AI_PROVIDER_AUTH",
+    "ANDRECOMP_AI_PROVIDER_OPENROUTER",
+  ] as const) {
+    const value = explicit?.[key]?.trim();
+    if (value) environment[key] = value;
+  }
   Object.assign(environment, githubCredentialEnvironment(source), configuredEnvironment(explicit));
   return environment;
 }

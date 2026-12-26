@@ -25,6 +25,34 @@ describe("Codex app-server transport limits", () => {
     })).toEqual({ ANDRECOMP_AI_PROVIDER_KEY: "selected-provider-key", CODEX_HOME: "/isolated/connection" });
   });
 
+  it("forwards explicit non-empty routed Codex provider settings while ignoring blank sentinels and ambient env", () => {
+    vi.stubEnv("ANDRECOMP_AI_PROVIDER_URL", "https://ambient.example/v1");
+    vi.stubEnv("ANDRECOMP_AI_PROVIDER_AUTH", "none");
+    vi.stubEnv("ANDRECOMP_AI_PROVIDER_OPENROUTER", "1");
+    try {
+      expect(createSanitizedCodexEnvironment()).not.toHaveProperty("ANDRECOMP_AI_PROVIDER_URL");
+      expect(createSanitizedCodexEnvironment({
+        CODEX_HOME: "/isolated/unrouted",
+        ANDRECOMP_AI_PROVIDER_URL: "",
+        ANDRECOMP_AI_PROVIDER_AUTH: "",
+        ANDRECOMP_AI_PROVIDER_OPENROUTER: "",
+      })).toEqual({ CODEX_HOME: "/isolated/unrouted" });
+      expect(createSanitizedCodexEnvironment({
+        CODEX_HOME: "/isolated/no-auth-gateway",
+        ANDRECOMP_AI_PROVIDER_KEY: "",
+        ANDRECOMP_AI_PROVIDER_URL: "http://127.0.0.1:11434/v1",
+        ANDRECOMP_AI_PROVIDER_AUTH: "none",
+      })).toEqual({
+        CODEX_HOME: "/isolated/no-auth-gateway",
+        ANDRECOMP_AI_PROVIDER_KEY: "",
+        ANDRECOMP_AI_PROVIDER_URL: "http://127.0.0.1:11434/v1",
+        ANDRECOMP_AI_PROVIDER_AUTH: "none",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([true, false])("passes configured OTLP authentication to the child only when present (%s)", async (enabled) => {
     const headers = enabled ? {
       OTEL_EXPORTER_OTLP_LOGS_HEADERS: "authorization=Bearer%20fixture-logs",

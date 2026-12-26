@@ -17,6 +17,7 @@ export const DEVICE_STORAGE_KEYS = {
   sharedPollPrefix: "andrecomp:shared-poll:",
   legacyUi: "andrecomp.legacy-ui",
   experimentalDecChatLayout: "andrecomp.experimental-dec-chat-layout",
+  experimentalMinichat: "andrecomp.experimental-minichat",
   theme: "andrecomp.theme",
   analyticsConsent: "andrecomp.analyticsConsent",
   // This browser's sign-in to a local board as the operator of this computer.

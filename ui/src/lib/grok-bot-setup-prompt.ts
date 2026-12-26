@@ -1,5 +1,11 @@
 import { GROK_BOT_AGENT_TOOL_GUIDANCE } from "@andrecomp/shared";
 
+export const GROK_BOT_REFRESH_TOOLS_PROMPT = `Check whether andrecomp_grok_get_task is available to call on this Bot's existing Andrecomp connection. Also check for andrecomp_grok_search_tasks, andrecomp_grok_create_task, andrecomp_grok_comment_task, and andrecomp_grok_update_task. Inspect the andrecomp_grok_create_task tool schema to confirm its status field accepts both "backlog" and "todo".
+
+If any tool or status option is missing or cannot be confirmed, tell me first that refreshing briefly reconnects all installed MCP servers and keeps credentials, permissions, app settings, and the routine as they are. If other work is active, tell me and stop so I can retry when the Bot is idle. Otherwise use Grok's built-in RestartMcpServers once and wait for the servers to reconnect. Then recheck the same tools and status options on the existing Andrecomp connection. If everything already checks out, skip the restart. Report what is available. If the restart is unavailable or anything is still missing or uncertain, report that and stop.
+
+Do not call any task tool, call andrecomp_grok_request_turn, request or accept an assignment, start work, or call a tool from another app during this check. Keep the existing connection and do not edit any credentials, permissions, app settings, or routine. For future requests, use those direct tools by default when I ask you to read or manage Andrecomp tasks. Follow the existing permission and approval rules.`;
+
 /** Pairing codes and routine credentials are deliberately excluded from chat prompts. */
 export function buildGrokAccessPrompt(resourceUrl: string, botName: string) {
   return `Connect this Grok Bot (${botName}) to Andrecomp using a custom remote MCP plugin:

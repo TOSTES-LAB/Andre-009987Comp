@@ -3,7 +3,7 @@ import { managedAiHomeEnvironment } from "@andrecomp/adapter-utils/managed-ai-ru
 export { managedAiSessionFingerprintConfig } from "@andrecomp/adapter-utils/managed-ai-runtime-env";
 import { environmentTaskResultSchema } from "@andrecomp/plugin-sdk";
 import type { ManagedAiCredentialWritebackBinding } from "./managed-ai-credential-writeback.js";
-import { OPENROUTER_ATTRIBUTION_HEADERS, openRouterClaudeHeaders } from "@andrecomp/shared/openrouter-attribution";
+import { OPENROUTER_ATTRIBUTION_HEADERS, isOpenRouterUrl, openRouterClaudeHeaders } from "@andrecomp/shared/openrouter-attribution";
 import { createHash, randomUUID } from "node:crypto";
 import { HttpError, unprocessable } from "../errors.js";
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from "node:fs/promises";
@@ -74,7 +74,7 @@ function projectAuthConflict(files: string[]) {
 // Blank values intentionally override inherited credentials in CLI child environments.
 export const AI_AUTH_ENV_KEYS = [
   "COPILOT_GITHUB_TOKEN",
-  "ANDRECOMP_AI_PROVIDER_KEY", "ANDRECOMP_AI_PROVIDER_URL", "ANDRECOMP_AI_PROVIDER_CONTEXT_WINDOW", "ANDRECOMP_AI_PROVIDER_OUTPUT_LIMIT", "ANDRECOMP_CODEX_PROVIDERS",
+  "ANDRECOMP_AI_PROVIDER_KEY", "ANDRECOMP_AI_PROVIDER_URL", "ANDRECOMP_AI_PROVIDER_AUTH", "ANDRECOMP_AI_PROVIDER_OPENROUTER", "ANDRECOMP_AI_PROVIDER_CONTEXT_WINDOW", "ANDRECOMP_AI_PROVIDER_OUTPUT_LIMIT", "ANDRECOMP_CODEX_PROVIDERS",
   "ANDRECOMP_AI_PROXY_BASE_URL", "ANDRECOMP_AI_PROXY_TOKEN",
   "ANDRECOMP_OPENROUTER_PROXY_URL", "ANDRECOMP_OPENROUTER_PROXY_TOKEN",
   "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI",
@@ -307,7 +307,7 @@ export async function prepareManagedAiRuntime(
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
     "ANDRECOMP_OPENCODE_PROVIDERS",
-    "ANDRECOMP_AI_PROVIDER_URL", "ANDRECOMP_CODEX_PROVIDERS", "ANDRECOMP_PI_PROVIDERS", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "GOOGLE_GEMINI_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANDRECOMP_AI_PROVIDER_URL", "ANDRECOMP_AI_PROVIDER_AUTH", "ANDRECOMP_AI_PROVIDER_OPENROUTER", "ANDRECOMP_CODEX_PROVIDERS", "ANDRECOMP_PI_PROVIDERS", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "GOOGLE_GEMINI_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL",
   ]) {
     if (configuredEnv[key])
       throw unprocessable(
@@ -723,7 +723,22 @@ export async function prepareManagedAiRuntime(
           : customHeaders;
       }
       if (projected.hermesConfig) await writeFile(path.join(providerHome, "config.yaml"), projected.hermesConfig, { mode: 0o600 });
-      if (projected.codexConfig) await writeFile(path.join(providerHome, "config.toml"), 'cli_auth_credentials_store = "file"\n' + projected.codexConfig, { mode: 0o600 });
+      if (projected.codexConfig && effectiveRouting) {
+        const routedBaseUrl = aiRoutingBaseUrl(effectiveRouting, harness);
+        await writeFile(path.join(providerHome, "config.toml"), 'cli_auth_credentials_store = "file"\n' + projected.codexConfig, { mode: 0o600 });
+        await writeFile(
+          authFile,
+          JSON.stringify({
+            OPENAI_API_KEY: effectiveRouting.auth === "none" ? "andrecomp-no-auth" : runtimeRoutingCredential,
+            andrecomp_routing: {
+              base_url: routedBaseUrl,
+              auth: effectiveRouting.auth === "none" ? "none" : "bearer",
+              openrouter: isOpenRouterUrl(routedBaseUrl),
+            },
+          }),
+          { mode: 0o600 },
+        );
+      }
     } else if (
       harness === "opencode_local"
       && !input.skipModelLimitFetch
