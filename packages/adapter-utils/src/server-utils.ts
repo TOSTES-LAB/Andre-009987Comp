@@ -4560,6 +4560,7 @@ export function normalizeAndrecompRunnerAdapterConfig(
     if (rest.codexPermissionMode === ANDRECOMP_RUNNER_PERMISSION_CAPABILITIES.codex.defaultMode) {
       delete rest.codexPermissionMode;
     }
+    rest.enableAndrecompMcp = rest.foundryProtocol !== "a2a";
     return normalizeAndrecompOperationalSkillPreference(adapterType, { lifecycleMode: "per_turn", ...rest });
   }
   if (config.provider === "openai_dot" || config.provider === "muse" || config.provider === "cursor_cloud") {

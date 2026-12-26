@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
-import type { Agent } from "@andrecomp/shared";
+import { isProviderApiPlacementAgent, type Agent } from "@andrecomp/shared";
 
-type LoginComputerAgent = Pick<Agent, "id" | "adapterType" | "defaultEnvironmentId" | "lifecycleState" | "status">;
+type LoginComputerAgent = Pick<Agent, "id" | "adapterType" | "defaultEnvironmentId" | "lifecycleState" | "status"> & {
+  adapterConfig?: unknown;
+};
 
 function savedForEnvironment(
   agent: Omit<LoginComputerAgent, "id">,
   environmentId: string | null,
   instanceDefaultEnvironmentId: string | null,
 ): boolean {
+  if (isProviderApiPlacementAgent(agent)) return false;
   return Boolean(environmentId) && agent.adapterType === "andrecomp_runner"
     && (agent.defaultEnvironmentId ?? instanceDefaultEnvironmentId) === environmentId;
 }

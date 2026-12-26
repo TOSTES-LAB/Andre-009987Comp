@@ -138,10 +138,7 @@ export function parseAzureFoundryProviderProfile(
     foundryAgentName: parsed.data.foundryAgentName,
     foundryAgentVersion: parsed.data.foundryAgentVersion,
     foundryProtocol: parsed.data.foundryProtocol,
-    enableAndrecompMcp:
-      parsed.data.foundryProtocol === "responses"
-        ? parsed.data.enableAndrecompMcp
-        : false,
+    enableAndrecompMcp: parsed.data.foundryProtocol === "responses",
     foundryPortalUrl: parsed.data.foundryPortalUrl,
     companyContextInstructions: parsed.data.companyContextInstructions,
     maxEstimatedSessionCostUsd: parsed.data.maxEstimatedSessionCostUsd,
@@ -178,10 +175,7 @@ export function buildAzureFoundryNativeProviderInput(
           projectEndpoint: conn.projectEndpoint,
           agentName: profile.foundryAgentName,
         }),
-      enableAndrecompMcp:
-        profile.foundryProtocol === "responses"
-          ? profile.enableAndrecompMcp
-          : false,
+      enableAndrecompMcp: profile.foundryProtocol === "responses",
       ...(profile.companyContextInstructions
         ? { companyContextInstructions: profile.companyContextInstructions }
         : {}),

@@ -14,19 +14,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ToggleSwitch } from "@/components/ui/toggle-switch";
 
 export interface FoundryHiredAgentPanelProps {
   foundryAgentName: string;
   foundryAgentVersion: string | null;
   foundryProtocol: MicrosoftFoundryProtocol;
-  enableAndrecompMcp: boolean;
   maxEstimatedSessionCostUsd: number;
   companyContextInstructions: string;
   foundryPortalUrl: string | null;
   projectEndpoint?: string | null;
   onChangeProtocol: (protocol: MicrosoftFoundryProtocol) => void;
-  onChangeEnableAndrecompMcp: (enabled: boolean) => void;
   onChangeMaxSessionCostUsd: (usd: number) => void;
   onChangeCompanyContextInstructions: (text: string) => void;
 }
@@ -40,13 +37,11 @@ export function FoundryHiredAgentPanel({
   foundryAgentName,
   foundryAgentVersion,
   foundryProtocol,
-  enableAndrecompMcp,
   maxEstimatedSessionCostUsd,
   companyContextInstructions,
   foundryPortalUrl,
   projectEndpoint,
   onChangeProtocol,
-  onChangeEnableAndrecompMcp,
   onChangeMaxSessionCostUsd,
   onChangeCompanyContextInstructions,
 }: FoundryHiredAgentPanelProps) {
@@ -86,7 +81,7 @@ export function FoundryHiredAgentPanel({
             Model selection and agent code are owned by{" "}
             <span className="font-mono text-foreground">{foundryAgentName}</span>{" "}
             in Microsoft Foundry. Andrecomp manages org role, tasks, budgets,
-            company context, and optional scoped MCP tools.
+            company context, and Andrecomp MCP tools.
           </p>
         </div>
 
@@ -114,11 +109,7 @@ export function FoundryHiredAgentPanel({
           <Select
             value={foundryProtocol}
             onValueChange={(val) => {
-              const nextProto = val as MicrosoftFoundryProtocol;
-              onChangeProtocol(nextProto);
-              if (nextProto === "a2a" && enableAndrecompMcp) {
-                onChangeEnableAndrecompMcp(false);
-              }
+              onChangeProtocol(val as MicrosoftFoundryProtocol);
             }}
           >
             <SelectTrigger id="foundry-settings-protocol" className="w-full min-w-0">
@@ -129,6 +120,12 @@ export function FoundryHiredAgentPanel({
               <SelectItem value="a2a">A2A v1.0 (Agent-to-Agent)</SelectItem>
             </SelectContent>
           </Select>
+          {foundryProtocol === "a2a" && (
+            <p className="text-xs text-muted-foreground">
+              Andrecomp MCP tools require the OpenAI Responses protocol and are
+              not available on A2A v1.0 runs.
+            </p>
+          )}
         </div>
 
         <div className="min-w-0 space-y-1">
@@ -153,25 +150,6 @@ export function FoundryHiredAgentPanel({
             }}
           />
         </div>
-      </div>
-
-      <div className="flex items-start justify-between gap-4 rounded-md border border-border bg-muted/30 px-3 py-2.5">
-        <div className="space-y-0.5">
-          <div className="text-xs font-medium text-foreground">
-            Andrecomp MCP Tools
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {foundryProtocol === "a2a"
-              ? "Andrecomp MCP tools require the Responses protocol."
-              : "Mint a run-scoped MCP endpoint for every Andrecomp-initiated run so this Foundry agent can read/comment on tasks, create subtasks, update status, and access company Record Databases."}
-          </p>
-        </div>
-        <ToggleSwitch
-          aria-label="Andrecomp MCP Tools"
-          disabled={foundryProtocol === "a2a"}
-          checked={foundryProtocol === "responses" && enableAndrecompMcp}
-          onCheckedChange={onChangeEnableAndrecompMcp}
-        />
       </div>
 
       <div className="space-y-1">
