@@ -27,7 +27,7 @@ importers:
     dependencies:
       '@boxd-sh/sdk':
         specifier: ^0.3.8
-        version: 0.3.9
+        version: 0.3.10
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -74,7 +74,7 @@ importers:
     dependencies:
       tar:
         specifier: 8.1.10
-        version: 8.1.10
+        version: 8.1.12
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -167,8 +167,8 @@ importers:
 
 packages:
 
-  '@boxd-sh/sdk@0.3.9':
-    resolution: {integrity: sha512-8FkMQJ0fssG4kOqzWGB5Mr83UUFWOd/8Mn8aUrRk0/K79jg39xIk7vO0oWQtEs1fvcs1BRXLR0BTLVmRPJywPA==}
+  '@boxd-sh/sdk@0.3.10':
+    resolution: {integrity: sha512-MqezXaoyJ+tgapV36xWddUgqJDD+rMWH0kPuHx+fSucBbriHb6xzUz5krcaQ+kc/9GCktOKvCvW7U8qr/APqVw==}
     engines: {node: '>=20'}
 
   '@bufbuild/protobuf@2.17.0':
@@ -1499,12 +1499,12 @@ packages:
     resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
     engines: {node: '>=18'}
 
-  tar@8.1.10:
-    resolution: {integrity: sha512-2IlAw0dLp0+kNuJYBrd8mqvIWu7TBJUY3+C0iJW2FvjIKGlzxwVVGN37xrdjvMzCmwxBgDSSYUjJa5LvAvw5Cg==}
-    engines: {node: '>=22'}
-
   tar@8.1.12:
     resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
+    engines: {node: '>=22'}
+
+  tar@8.2.1:
+    resolution: {integrity: sha512-UEFA/1FvBZJDftJjqng+aNGmjCOno9kKg2dpKeXDFwn08CwPCfkPOsVj1ChABiMDs/BMPvRMo11KAsKAxh+C5A==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -1725,7 +1725,7 @@ packages:
 
 snapshots:
 
-  '@boxd-sh/sdk@0.3.9':
+  '@boxd-sh/sdk@0.3.10':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
       '@grpc/grpc-js': 1.14.7
@@ -2441,7 +2441,7 @@ snapshots:
       chalk: 5.6.2
       glob: 14.0.9
       platform: 1.3.6
-      tar: 8.1.12
+      tar: 8.2.1
       undici: 8.14.1
 
   emoji-regex@8.0.0: {}
@@ -2881,9 +2881,9 @@ snapshots:
       minizlib: 3.1.0
       yallist: 5.0.0
 
-  tar@8.1.10: {}
-
   tar@8.1.12: {}
+
+  tar@8.2.1: {}
 
   teex@1.0.1:
     dependencies:
