@@ -297,6 +297,7 @@ import {
   OPENCODE_ISOLATED_HOMES_DIRECTORY,
   opencodeRuntimeSessionDirectoryName,
   createNativeSessionBackend,
+  nativePreparedTaskConstraints,
   validatePreparedRunnerLaunch,
   createRunnerdCodexTransport,
   executeNativeSession,
@@ -12081,8 +12082,9 @@ export async function retireAndRelaunchSettledWarmPluginTask<TBackend>(input: {
   preRecoveryControlPlaneStateBytes: Buffer | null;
   rotateStartupContext: () => Promise<NativeExecutionContext | undefined>;
   activateRelaunch: (options: {
-    resumeFrom: string;
+    resumeFrom?: string;
     replacementDescription: PluginTaskDescription;
+    coldRelaunch?: boolean;
   }) => Promise<void>;
   createBackend: () => Promise<TBackend>;
   signal?: AbortSignal;
@@ -12140,10 +12142,14 @@ export async function retireAndRelaunchSettledWarmPluginTask<TBackend>(input: {
   if (!retainedTaskId) {
     return unprovenResult();
   }
+  let sessionStateAvailable = true;
   try {
     const retired = await retireResumedPluginRunnerTask(runnerTask, {
       expectedTaskId: retainedTaskId,
-      requireRetainedSession: true,
+      requireRetainedSession: false,
+      onStoppedState: (state) => {
+        sessionStateAvailable = state.sessionStateAvailable !== false;
+      },
       signal: input.signal,
       pollMs: input.pollMs,
       stopTimeoutMs: input.stopTimeoutMs,
@@ -12188,10 +12194,25 @@ export async function retireAndRelaunchSettledWarmPluginTask<TBackend>(input: {
     } else {
       rmSync(input.controlPlaneStatePath, { force: true });
     }
+    if (!sessionStateAvailable) {
+      if (basename(dirname(input.controlPlaneStatePath)) === "control-plane") {
+        const stateRoot = dirname(dirname(input.controlPlaneStatePath));
+        if (existsSync(stateRoot)) {
+          const archivedAt = Date.now();
+          const archiveRoot = resolve(stateRoot, "continuity-breaks", `${archivedAt}-${randomUUID()}`);
+          mkdirSync(archiveRoot, { recursive: true, mode: 0o700 });
+          noteNativeRunnerEvidence(archivedAt);
+          moveNativeContinuityState(stateRoot, archiveRoot, ["plugin-runner-state.json"]);
+        }
+      } else {
+        rmSync(input.controlPlaneStatePath, { force: true });
+      }
+    }
   }
   await input.activateRelaunch({
-    resumeFrom: retainedTaskId,
+    resumeFrom: sessionStateAvailable ? retainedTaskId : undefined,
     replacementDescription: description,
+    coldRelaunch: !sessionStateAvailable,
   });
   return { kind: "relaunched", backend: await input.createBackend() };
 }
@@ -12648,7 +12669,11 @@ function classifyNativeSessionFailure(
   // The runner reported a definite session.open outcome. That command runs
   // before any prompt, so provider work cannot have started. An indeterminate
   // outcome stays generic.
-  if (/\bPRP command session\.open (?:failed|rejected): /.test(message)) {
+  const isDefiniteSessionOpenRejection =
+    /\bPRP command session\.open (?:failed|rejected): /.test(message) ||
+    (/\bPRP command runner\.drain (?:failed|rejected): /.test(message) &&
+      /\bACPX sidecar command session\.open was (?:failed|rejected)\b/.test(message));
+  if (isDefiniteSessionOpenRejection) {
     // The sidecar's closed classification says the provider cannot run the
     // selected model. A same-run bootstrap retry would open the same session
     // and fail the same way, so this needs a model choice, not a retry.
@@ -15697,7 +15722,7 @@ async function executeAndrecompNativeSessionAttempt(
       }
     }
   }
-  const controlPlaneInstanceId = `${effectiveRunnerInstanceId}:control`;
+  let controlPlaneInstanceId = `${effectiveRunnerInstanceId}:control`;
   // Display data only; a failure never fails the run. The replay path repeats
   // it so a snapshot lost between the event commit and this write recovers.
   const recordRateLimits = async (event: unknown) => {
@@ -15797,11 +15822,12 @@ async function executeAndrecompNativeSessionAttempt(
         payload: event.payload,
       },
     );
-  const liveQuestions = createLocalNativeQuestionBridge({
+  const createLiveQuestionsBridge = () => createLocalNativeQuestionBridge({
     db: input.db,
     binding: { ...input.execution.binding, normalizedSessionId: nativeSessionKey(input.execution), runnerSourceInstanceId: effectiveRunnerInstanceId },
     resolve: resolveNativeRuntimeRequest,
   });
+  let liveQuestions = createLiveQuestionsBridge();
   let observedAccountingUsage: Record<string, unknown> | null = null;
   let observedAccountingTurn: string | undefined;
   let nativeAccountingComplete = false;
@@ -15903,7 +15929,7 @@ async function executeAndrecompNativeSessionAttempt(
     }
   };
   let completedConversationReply: PrpEvent | null = null;
-  const controlPlane = new AndrecompControlPlanePort(
+  const createControlPlanePort = () => new AndrecompControlPlanePort(
     input.db,
     {
       companyId: input.execution.binding.companyId,
@@ -16301,6 +16327,7 @@ async function executeAndrecompNativeSessionAttempt(
       },
     },
   );
+  let controlPlane = createControlPlanePort();
   let native: Awaited<ReturnType<typeof executeNativeSession>>;
   let acceptedOutcome: NativeAcceptedOutcome | null = null;
   let releaseGoalController: (() => void) | null = null;
@@ -16719,6 +16746,7 @@ async function executeAndrecompNativeSessionAttempt(
     let remoteWarmRecoveryPending = remoteWarmRecovery !== undefined;
     let settledWarmPluginTaskResumeFrom: string | undefined =
       replacedPluginTaskPriorId && persistedWarmSession ? replacedPluginTaskPriorId : undefined;
+    let settledWarmPluginTaskRelaunched = false;
     const beginRetainedRunAttachment = (session: NativeSession) => () => {
       session.beginRunAttachment?.({ identity: { runId: input.execution.binding.runId, sessionId: session.identity().sessionId,
         companyId: input.execution.binding.companyId, issueId: input.execution.binding.issueId, agentId: input.execution.binding.agentId } });
@@ -16746,6 +16774,7 @@ async function executeAndrecompNativeSessionAttempt(
       runnerInstanceId: effectiveRunnerInstanceId,
       pluginTaskDescription,
       settledWarmPluginTaskResumeFrom,
+      settledWarmPluginTaskRelaunched,
       retainedPluginTaskOwner: existingWarmSession ? pluginTaskSessionOwners.get(existingWarmSession) : relaunchReleased?.owner,
       relaunchReleased: relaunchReleased ? { source: relaunchReleased.source, runner: relaunchReleased.runner } : undefined,
       onPluginTaskOwner: owner => {
@@ -16765,8 +16794,9 @@ async function executeAndrecompNativeSessionAttempt(
     });
     const activateSettledWarmPluginTaskRelaunch = async (options: {
       recovery: NonNullable<typeof remoteWarmRecovery>;
-      resumeFrom: string;
+      resumeFrom?: string;
       replacementDescription?: PluginTaskDescription;
+      coldRelaunch?: boolean;
     }) => {
       existingWarmSession = undefined;
       matchedWarmEntry = undefined;
@@ -16774,6 +16804,43 @@ async function executeAndrecompNativeSessionAttempt(
       releasedRecoveryOwner = undefined;
       if (options.replacementDescription) {
         pluginTaskDescription = options.replacementDescription;
+      }
+      settledWarmPluginTaskRelaunched = true;
+      if (options.coldRelaunch) {
+        settledWarmPluginTaskResumeFrom = undefined;
+        await finishStartupContextForFallback();
+        persistedWarmSession = null;
+        retainedTransition = undefined;
+        durableRunnerBinding = null;
+        priorOwnerRetired = true;
+        const resetRunnerInstanceId = effectiveRunnerInstanceId !== input.runnerInstanceId;
+        effectiveRunnerInstanceId = input.runnerInstanceId;
+        if (resetRunnerInstanceId) {
+          await input.db
+            .update(heartbeatRuns)
+            .set({
+              runnerInstanceId: effectiveRunnerInstanceId,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(heartbeatRuns.id, input.execution.binding.runId),
+                eq(heartbeatRuns.companyId, input.execution.binding.companyId),
+                eq(heartbeatRuns.agentId, input.execution.binding.agentId),
+              ),
+            );
+          controlPlaneInstanceId = `${effectiveRunnerInstanceId}:control`;
+          liveQuestions.close();
+          liveQuestions = createLiveQuestionsBridge();
+          controlPlane = createControlPlanePort();
+          producerUsage = await initProducerUsage();
+        }
+        remoteWarmRecovery = undefined;
+        remoteWarmRecoveryPending = false;
+        await emitStartupReuse(input.onEvent, "runner", { state: "fresh", reason: "replacement" });
+        await emitStartupReuse(input.onEvent, "provider_session", { state: "fresh", reason: "replacement" });
+        trace.setBudgetStart("cold");
+        return;
       }
       settledWarmPluginTaskResumeFrom = options.resumeFrom;
       await finishStartupContextForFallback();
@@ -17222,6 +17289,7 @@ async function executeAndrecompNativeSessionAttempt(
       const fastPathBoundSessions = new WeakSet<NativeSession>();
       lastFastPathOutcome = { hit: true };
       return {
+        preparedTaskConstraints: nativePreparedTaskConstraints(input.execution),
         descriptor: () => warmState.descriptor(),
         openSession: () => Promise.reject(new Error("native_warm_direct_attach_cannot_open_session")),
         recoverSession: () => Promise.reject(new Error("native_warm_direct_attach_cannot_recover_session")),
@@ -17303,11 +17371,12 @@ async function executeAndrecompNativeSessionAttempt(
             controlPlaneStatePath,
             preRecoveryControlPlaneStateBytes,
             rotateStartupContext: rotateStartupContextForReplacement,
-            activateRelaunch: ({ resumeFrom, replacementDescription }) =>
+            activateRelaunch: ({ resumeFrom, replacementDescription, coldRelaunch }) =>
               activateSettledWarmPluginTaskRelaunch({
                 recovery,
                 resumeFrom,
                 replacementDescription,
+                coldRelaunch,
               }),
             createBackend: createExecutionBackend,
             signal: executionContext?.signal,
@@ -18127,6 +18196,7 @@ async function executeAndrecompNativeSessionAttempt(
         || error.message === "Plugin Runner preparation cancelled"
         || error.message === "Plugin Runner startup cancelled"
         || error.message === "Plugin Runner operation failed; reconcile the saved task"
+        || error.message.startsWith("Plugin Runner operation failed; reconcile the saved task:")
         || error.message === "Plugin-provided Runner execution operation unavailable; reconcile the same task before retrying"
         || error.message === "Plugin-provided Runner execution lease is not active"
         || readPluginTaskError(error) !== null
@@ -21932,6 +22002,7 @@ export async function createRunnerdBackend(input: {
   beginRetainedRunAttachment?: () => void;
   pluginTaskDescription?: PluginTaskDescription;
   settledWarmPluginTaskResumeFrom?: string;
+  settledWarmPluginTaskRelaunched?: boolean;
   onSpawn?: (meta: {
     pid: number;
     processGroupId: number | null;
@@ -22209,6 +22280,7 @@ async function prepareRemoteExternalRunner({ input, target, runner, root, identi
 }
 
 type ManagedRunnerdBackend = NativeSessionBackend & {
+  readonly preparedTaskConstraints: readonly string[] | undefined;
   bindManagedSession(session: NativeSession, options?: { releaseResumeOnly: true }): NativeSession;
   bindDiagnosticSession?(session: NativeSession): void;
   sessionCheckpointPersisted?(snapshot: PersistedNativeSession): void;
@@ -22848,9 +22920,9 @@ async function createRunnerdBackendWithinSessionClaim(
       await assertPluginTaskReattachmentBinding(input, remoteTarget, durableBinding ? durableIdentity : null);
     }
     let priorDescription = !prefetched?.afterRejectedBootstrap &&
-      (input.settledWarmPluginTaskResumeFrom || input.pluginTaskDescription?.taskId === remoteTarget.sandboxLeaseAcquisition?.providerLeaseId)
+      (input.settledWarmPluginTaskRelaunched || input.settledWarmPluginTaskResumeFrom || input.pluginTaskDescription?.taskId === remoteTarget.sandboxLeaseAcquisition?.providerLeaseId)
       ? input.pluginTaskDescription : undefined;
-    if (!prefetched?.afterRejectedBootstrap && remoteTarget.sandboxLeaseAcquisition?.outcome === "resumed" && !durableBinding && !input.retainedPluginTaskOwner && !input.remoteWarmRecovery
+    if (!prefetched?.afterRejectedBootstrap && !input.settledWarmPluginTaskRelaunched && remoteTarget.sandboxLeaseAcquisition?.outcome === "resumed" && !durableBinding && !input.retainedPluginTaskOwner && !input.remoteWarmRecovery
       && !input.relaunchReleased) {
       if (!prefetched?.resumedStopApplied) {
         // A new logical session (including fresh retries) cannot inherit the old process authority.
@@ -23263,7 +23335,7 @@ async function createRunnerdBackendWithinSessionClaim(
       release: () => assignedMcpHandle.releaseWarmSession(),
     };
     let submittedBootstrapRetired = false;
-    return { ...backend, descriptor: () => backend.descriptor(),
+    return { ...backend, preparedTaskConstraints: backend.preparedTaskConstraints, descriptor: () => backend.descriptor(),
       openSession: session => openWithCatalog(session, backend, async () => {
         if (submittedBootstrapRetired) {
           submittedBootstrapRetired = false;
@@ -23394,7 +23466,7 @@ async function createRunnerdBackendWithinSessionClaim(
       : createNativeSessionBackend(externalExecution, { ...backendOptions, dotRunnerOptions: { ...externalOptions, port: dotRunnerBroker(input.db).port(externalExecution) } });
     const prior = sessionToolAuthorityEpochs.get(sessionScopeId); if (prior) prior.revoke();
     sessionToolAuthorityEpochs.set(sessionScopeId, authorityEpoch);
-    return { ...backend, descriptor: () => backend.descriptor(), openSession: input => backend.openSession(input),
+    return { ...backend, preparedTaskConstraints: backend.preparedTaskConstraints, descriptor: () => backend.descriptor(), openSession: input => backend.openSession(input),
       recoverSession: (snapshot, options) => backend.recoverSession!(snapshot, options),
       bindManagedSession: session => {
         if (pluginOwner) pluginTaskSessionOwners.set(session, pluginOwner);
@@ -25941,6 +26013,9 @@ async function createRunnerdBackendWithinSessionClaim(
     release: () => assignedMcpHandle.releaseWarmSession(),
   };
   const managedBackend = {
+    get preparedTaskConstraints() {
+      return (replacementBackend ?? backend).preparedTaskConstraints;
+    },
     get warmAttachState() {
       return replacementBackend?.warmAttachState ?? standardWarmAttachState;
     },

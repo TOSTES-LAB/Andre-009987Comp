@@ -179,6 +179,7 @@ export const canonicalNativeRuntimeContextDigest =
   runner.canonicalNativeRuntimeContextDigest;
 export const createNativeSessionBackend = runner.createNativeSessionBackend;
 export const describeRunnerdNativeSessionBackend = runner.describeRunnerdNativeSessionBackend;
+export const nativePreparedTaskConstraints = runner.nativePreparedTaskConstraints;
 export const createAndrecompRunnerAuthorizedToolSet =
   runner.createAndrecompRunnerAuthorizedToolSet;
 export const createRunnerdCodexTransport: (
