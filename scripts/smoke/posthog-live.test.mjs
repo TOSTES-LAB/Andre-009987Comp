@@ -6,6 +6,7 @@ import {
   parsePosthogLiveArguments,
   parseSanitizedAgentProof,
   PosthogLivePreflightError,
+  preflightFailureMessage,
   preflightPosthogLive,
   preparePosthogLiveSmoke,
 } from "./posthog-live-lib.mjs";
@@ -15,6 +16,8 @@ const COMPLETE_ENV = {
   INTEGRATIONS_POSTHOG_ANDRECOMP_E2E_EMAIL: "operator@example.test",
   INTEGRATIONS_POSTHOG_ANDRECOMP_DEV_LOGIN_PASSWORD: "not-a-real-password",
   INTEGRATIONS_POSTHOG_POSTHOG_PROJECT_ID: "483530",
+  ANDRECOMP_SMOKE_COMPANY_PREFIX: "ACME",
+  ANDRECOMP_SMOKE_AGENT_NAME: "SmokeAgent",
 };
 
 test("preflight reports only missing binding names", () => {
@@ -75,7 +78,7 @@ test("preflight fails closed unless the PostHog project is exactly 483530", () =
   );
 });
 
-test("live smoke arguments accept a target URL without another environment binding", () => {
+test("live smoke arguments accept a target URL and target scope flags without ambient defaults", () => {
   assert.deepEqual(parsePosthogLiveArguments([]), {});
   assert.deepEqual(
     parsePosthogLiveArguments(["https://andrecomp.example.test"]),
@@ -85,10 +88,65 @@ test("live smoke arguments accept a target URL without another environment bindi
     parsePosthogLiveArguments(["--base-url", "https://andrecomp.example.test"]),
     { baseUrl: "https://andrecomp.example.test" },
   );
+  assert.deepEqual(
+    parsePosthogLiveArguments([
+      "--base-url",
+      "https://andrecomp.example.test",
+      "--company-prefix",
+      "ACME",
+      "--agent-name",
+      "SmokeAgent",
+    ]),
+    {
+      baseUrl: "https://andrecomp.example.test",
+      companyPrefix: "ACME",
+      agentName: "SmokeAgent",
+    },
+  );
   assert.throws(
     () => parsePosthogLiveArguments(["--unknown"]),
     (error) => error instanceof PosthogLivePreflightError && error.code === "invalid_arguments",
   );
+  assert.throws(
+    () => parsePosthogLiveArguments(["--company-prefix"]),
+    (error) => error instanceof PosthogLivePreflightError && error.code === "invalid_arguments",
+  );
+});
+
+test("preflight requires explicit company prefix and agent name via env or CLI flags", () => {
+  assert.throws(
+    () => preflightPosthogLive({ ...COMPLETE_ENV, ANDRECOMP_SMOKE_COMPANY_PREFIX: "" }),
+    (error) => {
+      assert.ok(error instanceof PosthogLivePreflightError);
+      assert.equal(error.code, "missing_company_prefix");
+      assert.match(preflightFailureMessage(error), /--company-prefix <prefix>.*ANDRECOMP_SMOKE_COMPANY_PREFIX/);
+      return true;
+    },
+  );
+  assert.throws(
+    () => preflightPosthogLive({ ...COMPLETE_ENV, ANDRECOMP_SMOKE_COMPANY_PREFIX: "../bad" }),
+    (error) => error instanceof PosthogLivePreflightError && error.code === "invalid_company_prefix",
+  );
+  assert.throws(
+    () => preflightPosthogLive({ ...COMPLETE_ENV, ANDRECOMP_SMOKE_AGENT_NAME: "" }),
+    (error) => {
+      assert.ok(error instanceof PosthogLivePreflightError);
+      assert.equal(error.code, "missing_agent_name");
+      assert.match(preflightFailureMessage(error), /--agent-name <name>.*ANDRECOMP_SMOKE_AGENT_NAME/);
+      return true;
+    },
+  );
+  const fromFlags = preflightPosthogLive(
+    { ...COMPLETE_ENV, ANDRECOMP_SMOKE_COMPANY_PREFIX: "", ANDRECOMP_SMOKE_AGENT_NAME: "" },
+    { companyPrefix: "demo", agentName: "DemoAgent" },
+  );
+  assert.equal(fromFlags.companyPrefix, "DEMO");
+  assert.equal(fromFlags.agentName, "DemoAgent");
+  const fromLowercaseEnv = preflightPosthogLive({
+    ...COMPLETE_ENV,
+    ANDRECOMP_SMOKE_COMPANY_PREFIX: "acme",
+  });
+  assert.equal(fromLowercaseEnv.companyPrefix, "ACME");
 });
 
 test("browser loading happens only after binding and health preflight", async () => {

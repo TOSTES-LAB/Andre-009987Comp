@@ -10,7 +10,6 @@ import { asRecord, oauthConfig, normalizeOauthScopes, originOf } from "./metadat
 import { encodeCloudConnectorCodeVerifier, encodeRelayedOAuthCodeVerifier } from "./relay-state.js";
 import { connectionMethodForConnection } from "../connection-methods.js";
 import { GOOGLE_SIGN_IN_CLOUD_ONLY_MESSAGE, googleWorkspaceDraftRequestedScopes, googleWorkspaceSelectedScopes, type GoogleWorkspaceServiceSelection, isGoogleWorkspaceScopeGrant, isGoogleWorkspaceUnifiedSlug } from "@andrecomp/shared";
-import { andrecompGoogleSignInAvailable } from "../../google-sign-in-availability.js";
 import { and, eq, lt } from "drizzle-orm";
 import type { Db } from "@andrecomp/db";
 import { companies, agents, connectionGrants, issueThreadInteractions, toolConnectionInstalls, toolConnections, toolOauthStates } from "@andrecomp/db";
@@ -413,7 +412,6 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
       } catch (error) {
         if (
           managedProfile.provider === "google"
-          && !andrecompGoogleSignInAvailable()
           && error instanceof AndrecompCloudConnectorError
           && (error.code === "CONNECTOR_MIGRATION_REQUIRED"
             || error.code === "CONNECTOR_CONFIG_INCOMPLETE"
@@ -424,14 +422,14 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
         throw error;
       }
       const isPluginBroker = isPluginOAuthBrokerId(cloudConnector?.brokerId);
-      if (!isPluginBroker && managedProfile.provider === "google" && !andrecompGoogleSignInAvailable()) {
-        throw googleSignInCloudOnlyError();
-      }
       if (!isPluginBroker && !andrecompCloudConnectorConsentAllowed(managedProfile.id)) {
         throw unprocessable(
           `${providerName} can no longer be connected through Andrecomp with these permissions. Connect Google Workspace, or set up ${providerName} with your own Google OAuth app.`,
           { code: "andrecomp_cloud_connector_scope_not_offered" },
         );
+      }
+      if (!isPluginBroker && managedProfile.provider === "google") {
+        throw googleSignInCloudOnlyError();
       }
       if (!cloudConnector) {
         throw unprocessable(

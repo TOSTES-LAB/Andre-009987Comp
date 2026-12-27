@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Project, SharedWorkspaceConcurrency } from "@andrecomp/shared";
 import { ProjectGitAuthorization } from "./ProjectGitAuthorization";
-import { ProjectRepositories } from "./ProjectRepositories";
+import { ProjectContextSection } from "./ProjectContextSection";
 import { cn, formatDate } from "../lib/utils";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { projectsApi } from "../api/projects";
@@ -23,8 +23,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
+  Info,
   Loader2,
+  Lock,
   Trash2,
+  Unlock,
 } from "lucide-react";
 import { ChoosePathButton } from "./PathInstructionsModal";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
@@ -33,6 +37,7 @@ import { InlineEditor } from "./InlineEditor";
 import { EnvironmentVariablesEditor } from "./environment-variables-editor";
 import { QueryErrorState, useQueryView } from "./QueryView";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ProjectAccessMembers } from "./ProjectAccessMembers";
 import {
   AlertDialog,
@@ -65,7 +70,6 @@ export type ProjectConfigFieldKey =
   | "description"
   | "status"
   | "visibility"
-  | "decision_owner"
   | "goals"
   | "env"
   | "execution_workspace_enabled"
@@ -142,6 +146,7 @@ function SettingsSection({
   title,
   hint,
   status,
+  action,
   tone = "default",
   children,
   "data-testid": testId,
@@ -149,6 +154,7 @@ function SettingsSection({
   title: string;
   hint?: string;
   status?: ProjectFieldSaveState;
+  action?: ReactNode;
   tone?: "default" | "danger";
   children: ReactNode;
   "data-testid"?: string;
@@ -164,6 +170,7 @@ function SettingsSection({
         >
           {title}
         </h2>
+        {action}
         {hint ? <HintIcon text={hint} ariaLabel={`${title} help`} /> : null}
         {status ? <SaveIndicator state={status} /> : null}
       </div>
@@ -210,13 +217,8 @@ function ArchiveDangerZone({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3.5">
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">{action} this project</p>
-        <p className="text-xs text-muted-foreground">
-          {isArchive
-            ? "Hide this project from the sidebar and project selectors."
-            : "Restore this project in the sidebar and project selectors."}
-        </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {archivePending ? (
@@ -347,13 +349,6 @@ export function ProjectProperties({
       if (!selectedCompanyId) return;
       queryClient.invalidateQueries({ queryKey: queryKeys.secrets.list(selectedCompanyId) });
     },
-  });
-  const { data: companyMembers } = useQuery({
-    queryKey: queryKeys.access.companyMembers(selectedCompanyId ?? ""),
-    queryFn: () => accessApi.listMembers(selectedCompanyId!),
-    enabled: showGeneral && Boolean(selectedCompanyId) && Boolean(onUpdate || onFieldUpdate),
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
   });
 
   const providerConfiguration = project.workspaceProvider;
@@ -581,67 +576,50 @@ export function ProjectProperties({
             </SettingsField>
           </SettingsSection>
 
-          <SettingsSection title="Access & decisions">
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-foreground">Private project</span>
-                    <SaveIndicator state={fieldState("visibility")} />
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {project.visibility === "private"
-                      ? "Only access members can discover this project. Tasks shared directly remain readable on their own."
-                      : "Everyone in the company can discover this project. Individually private tasks keep their own access rules."}
-                  </p>
-                </div>
-                <ToggleSwitch
-                  aria-label="Private project"
-                  checked={project.visibility === "private"}
-                  onCheckedChange={(checked) => {
-                    if (!checked) {
-                      setOpenProjectConfirmation(true);
-                      return;
-                    }
-                    commitField("visibility", { visibility: "private" });
-                  }}
-                  disabled={!canManagePrivacy || !canEdit}
-                />
-              </div>
-              {project.visibility === "private" ? (
-                <div>
-                  <ProjectAccessMembers project={project} canManage={canManagePrivacy} />
-                </div>
-              ) : null}
-            </div>
-
-            <SettingsField
-              label="Decision owner"
-              state={fieldState("decision_owner")}
-              helper="A Needs You card on this project's work that names no person goes to this user's For you list."
-            >
-              <NativeSelect
-                aria-label="Decision owner"
-                data-testid="project-decision-owner"
-                className="w-full max-w-sm"
-                value={project.decisionOwnerUserId ?? ""}
-                disabled={!canEdit}
-                onChange={(event) =>
-                  commitField("decision_owner", {
-                    decisionOwnerUserId: event.target.value === "" ? null : event.target.value,
-                  })
-                }
-              >
-                <option value="">Company default</option>
-                {(companyMembers?.members ?? [])
-                  .filter((member) => member.user?.id)
-                  .map((member) => (
-                    <option key={member.user!.id} value={member.user!.id}>
-                      {member.user!.name || member.user!.email || member.user!.id}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </SettingsField>
+          <SettingsSection
+            title="Access"
+            status={fieldState("visibility")}
+            action={
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-xs"
+                      aria-label={project.visibility === "private" ? "Open project to company" : "Make project private"}
+                      aria-pressed={project.visibility === "private"}
+                      data-testid="project-privacy-toggle"
+                      disabled={!canManagePrivacy || !canEdit}
+                      onClick={() => {
+                        if (project.visibility === "private") {
+                          setOpenProjectConfirmation(true);
+                          return;
+                        }
+                        commitField("visibility", { visibility: "private" });
+                      }}
+                    >
+                      {project.visibility === "private" ? (
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {project.visibility === "private"
+                    ? canManagePrivacy && canEdit
+                      ? "Private project — click to open to company"
+                      : "Private project"
+                    : canManagePrivacy && canEdit
+                      ? "Open to company — click to make private"
+                      : "Open to company"}
+                </TooltipContent>
+              </Tooltip>
+            }
+          >
+            <ProjectAccessMembers project={project} canManage={canManagePrivacy} />
           </SettingsSection>
 
           {onArchive ? (
@@ -654,66 +632,136 @@ export function ProjectProperties({
             </SettingsSection>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <span>Created</span>
-              <span className="text-foreground/80">{formatDate(project.createdAt)}</span>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <span>Updated</span>
-              <span className="text-foreground/80">{formatDate(project.updatedAt)}</span>
-            </span>
-            {project.targetDate ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span>Target date</span>
-                  <span className="text-foreground/80">{formatDate(project.targetDate)}</span>
-                </span>
-              </>
-            ) : null}
-          </div>
+          {project.targetDate ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span>Target date</span>
+                <span className="text-foreground/80">{formatDate(project.targetDate)}</span>
+              </span>
+            </div>
+          ) : null}
         </>
       )}
 
       {showRepositories && (
         <>
-          {showStorageAvailability ? (
-            <SettingsSection title="Environment" data-testid="project-storage-availability">
-              <div className="space-y-1">
-                <div className="text-sm font-medium text-foreground">Available in</div>
-                {storagePluginUnavailable ? (
-                  <p role="alert" className="text-sm text-destructive">Storage plugin unavailable</p>
-                ) : projectEnvironmentView.kind === "loading" || projectEnvironmentView.kind === "reconnecting" ? (
-                  <p role="status" className="text-sm text-muted-foreground">Loading environments…</p>
-                ) : projectEnvironmentView.kind === "error" ? (
-                  <QueryErrorState
-                    error={projectEnvironmentView.error}
-                    size="inline"
-                    action="load project environments"
-                    onRetry={projectEnvironmentView.retry}
-                    retrying={projectEnvironmentView.isFetching}
-                  />
-                ) : (
-                  <p className="text-sm text-foreground">
-                    {storageEnvironmentNames.length ? storageEnvironmentNames.join(", ") : "No available environments"}
-                  </p>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  {providerConfiguration?.displayName ?? "Core / local"} workspace storage was chosen when this project was created and does not change.
-                </p>
-                {providerConfiguration?.error && !storagePluginUnavailable ? (
-                  <p role="alert" className="text-xs text-destructive">{providerConfiguration.error}</p>
-                ) : null}
-              </div>
-            </SettingsSection>
-          ) : null}
+          {repositories ? (
+            <>
+              {showStorageAvailability ? (
+                <SettingsSection title="Environment" data-testid="project-storage-availability">
+                  <div className="space-y-1">
+                    <div className="text-sm font-medium text-foreground">Available in</div>
+                    {storagePluginUnavailable ? (
+                      <p role="alert" className="text-sm text-destructive">Storage plugin unavailable</p>
+                    ) : projectEnvironmentView.kind === "loading" || projectEnvironmentView.kind === "reconnecting" ? (
+                      <p role="status" className="text-sm text-muted-foreground">Loading environments…</p>
+                    ) : projectEnvironmentView.kind === "error" ? (
+                      <QueryErrorState
+                        error={projectEnvironmentView.error}
+                        size="inline"
+                        action="load project environments"
+                        onRetry={projectEnvironmentView.retry}
+                        retrying={projectEnvironmentView.isFetching}
+                      />
+                    ) : (
+                      <p className="text-sm text-foreground">
+                        {storageEnvironmentNames.length ? storageEnvironmentNames.join(", ") : "No available environments"}
+                      </p>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {providerConfiguration?.displayName ?? "Core / local"} workspace storage was chosen when this project was created and does not change.
+                    </p>
+                    {providerConfiguration?.error && !storagePluginUnavailable ? (
+                      <p role="alert" className="text-xs text-destructive">{providerConfiguration.error}</p>
+                    ) : null}
+                  </div>
+                </SettingsSection>
+              ) : null}
 
-          <div className="space-y-4">
-            {repositories ?? <ProjectRepositories key={project.id} project={project} />}
-            <ProjectGitAuthorization key={`git-${project.id}`} project={project} />
-          </div>
+              <div className="space-y-4">
+                {repositories}
+                <ProjectGitAuthorization key={`git-${project.id}`} project={project} />
+                <ProjectContextSection
+                  key={`context-${project.id}`}
+                  project={project}
+                  canEdit={Boolean(onUpdate || onFieldUpdate)}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-4">
+              <ProjectContextSection
+                key={`context-${project.id}`}
+                project={project}
+                canEdit={Boolean(onUpdate || onFieldUpdate)}
+                includeRepositories
+                environmentRow={
+                  showStorageAvailability ? (
+                    <div
+                      data-testid="project-storage-availability"
+                      className="flex flex-col gap-1.5 border-t border-border/70 px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Cloud
+                            className="size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-sm text-foreground">Environment</span>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label="About project environments"
+                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <Info className="size-3.5" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="max-w-64">
+                              {providerConfiguration?.displayName ?? "Core / local"} workspace storage was chosen when this project was created and does not change.
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                        <div className="min-w-0 text-right">
+                          {storagePluginUnavailable ? (
+                            <span role="alert" className="text-xs text-destructive">
+                              Storage plugin unavailable
+                            </span>
+                          ) : projectEnvironmentView.kind === "loading" ||
+                            projectEnvironmentView.kind === "reconnecting" ? (
+                            <span role="status" className="text-xs text-muted-foreground">
+                              Loading environments…
+                            </span>
+                          ) : projectEnvironmentView.kind === "error" ? (
+                            <QueryErrorState
+                              error={projectEnvironmentView.error}
+                              size="inline"
+                              action="load project environments"
+                              onRetry={projectEnvironmentView.retry}
+                              retrying={projectEnvironmentView.isFetching}
+                            />
+                          ) : (
+                            <span className="truncate text-xs font-medium text-muted-foreground">
+                              {storageEnvironmentNames.length
+                                ? storageEnvironmentNames.join(", ")
+                                : "No available environments"}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {providerConfiguration?.error && !storagePluginUnavailable ? (
+                        <p role="alert" className="pl-6 text-xs text-destructive">
+                          {providerConfiguration.error}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null
+                }
+              />
+              <ProjectGitAuthorization key={`git-${project.id}`} project={project} />
+            </div>
+          )}
 
           <SettingsSection title="Environment variables" status={fieldState("env")}>
             <EnvironmentVariablesEditor

@@ -463,16 +463,13 @@ organization consent, example delegation and retrieval conversations, and
 revocation. Assistant conversations are explicitly illustrative; product
 screens use isolated service fixtures. No paid work or real OAuth runs here.
 
-Local cross-links expect Andrecomp Storybook on port 6106 and Cloud on 6107.
-The default scripts use port 6006; launch these in separate terminals with
-explicit overrides:
+Local cross-links expect Andrecomp Storybook on port 6106 and any hosted
+companion Storybook on port 6107. The default script uses port 6006; launch
+Andrecomp Storybook with an explicit override:
 
 ```sh
 # From the Andrecomp repository's ui/ directory:
 pnpm exec storybook dev --port 6106 --config-dir storybook/.storybook --no-open
-
-# From the andrecomp-cloud repository's web/ directory:
-npm run storybook -- --port 6107
 ```
 
 When published elsewhere, open the companion Storybook separately. Each

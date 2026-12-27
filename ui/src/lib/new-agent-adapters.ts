@@ -5,17 +5,16 @@ import { unrestrictedCloudHarnessPolicy, type CloudHarnessPolicy } from "./cloud
 export function isNewAgentAdapterAllowed(
   type: string,
   {
-    cloud,
     harnessPolicy = unrestrictedCloudHarnessPolicy,
     nativeRunnerEnabled,
     openAiDotEnabled = false,
     museEnabled = false,
     runnerProvider,
     candidateHarnesses,
-  }: { cloud: boolean; harnessPolicy?: CloudHarnessPolicy; nativeRunnerEnabled: boolean; openAiDotEnabled?: boolean; museEnabled?: boolean; runnerProvider?: string;
+  }: { harnessPolicy?: CloudHarnessPolicy; nativeRunnerEnabled: boolean; openAiDotEnabled?: boolean; museEnabled?: boolean; runnerProvider?: string;
     candidateHarnesses?: readonly { agent: "antigravity"; model: string }[] },
 ) {
-  if (cloud && !(type === "andrecomp_runner"
+  if (!(type === "andrecomp_runner"
     ? harnessPolicy.isCloudRunnerProviderAllowed(runnerProvider ?? "codex")
     : harnessPolicy.isCloudHarnessAllowed(type))) return false;
   if (type === "openai_dot" || (type === "andrecomp_runner" && runnerProvider === "openai_dot")) {

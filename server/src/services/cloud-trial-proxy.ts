@@ -61,7 +61,6 @@ export interface PreparedCloudTrialFastResponse {
 
 function deriveProxyTokenSigningKey(env: CloudTrialState["env"]): Buffer {
   const seed =
-    env.ANDRECOMP_CLOUD_CONNECTOR_SIGN_PRIVATE_KEY?.trim() ||
     env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN?.trim() ||
     env.ANDRECOMP_AGENT_JWT_SECRET?.trim() ||
     env.BETTER_AUTH_SECRET?.trim();

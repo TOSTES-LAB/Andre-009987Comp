@@ -60,6 +60,7 @@ import { recordDeclinedInteractionRead } from "../services/chat-interaction-outc
 import { runRetainsIssueIdentity } from "../services/task-repository-acquisition.js";
 import {
   getConversationByAgentRefWithReadState,
+  listConversationsForPicker,
   listConversationsWithReadState,
   withConversationReadState,
 } from "../services/agent-chat-read-state.js";
@@ -20212,7 +20213,9 @@ export function issueRoutes(
         "Issue not found",
       );
       if (!issue) return;
-      if (issue.conversationAgentId) throw conflict("Conversation messages are processed in order at turn boundaries");
+      if (issue.conversationAgentId && issue.conversationUserId !== req.actor.userId) {
+        throw forbidden("Only the conversation owner can send messages");
+      }
       const decision = await decideIssueAccess(req, issue, "issue:comment");
       if (!decision.allowed) throw forbidden(decision.explanation, authorizationDeniedDetails(decision));
       const actor = getActorInfo(req);
@@ -22091,10 +22094,39 @@ export function issueRoutes(
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
     if (req.actor.type !== "board" || !req.actor.userId) throw forbidden("User access required");
+    const view = typeof req.query.view === "string" ? req.query.view : undefined;
+    if (view !== undefined && view !== "picker") {
+      res.status(400).json({ error: "view must be 'picker' when provided" });
+      return;
+    }
     const [canReadCompany, readCondition] = await Promise.all([
       actorCanReadCompanyScope(req, companyId),
       issueReadSqlCondition(db, effectiveChatActor(req)),
     ]);
+    if (view === "picker") {
+      if (!canReadCompany) {
+        res.json({ items: [], hasMore: false });
+        return;
+      }
+      const rawLimit = typeof req.query.limit === "string" && /^\d+$/.test(req.query.limit)
+        ? Number.parseInt(req.query.limit, 10)
+        : 50;
+      const rawOffset = typeof req.query.offset === "string" && /^\d+$/.test(req.query.offset)
+        ? Number.parseInt(req.query.offset, 10)
+        : 0;
+      const q = typeof req.query.q === "string" ? req.query.q : undefined;
+      res.json(
+        await listConversationsForPicker(db, {
+          companyId,
+          userId: req.actor.userId,
+          readCondition,
+          q,
+          limit: rawLimit,
+          offset: rawOffset,
+        }),
+      );
+      return;
+    }
     if (!canReadCompany) {
       res.json([]);
       return;

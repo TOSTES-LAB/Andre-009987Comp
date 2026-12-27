@@ -685,7 +685,7 @@ export function InstanceExperimentalSettings() {
           <ExperimentalToggleCard
             heading="h3"
             title="Andrecomp Developer Mode"
-            description="Show internal Andrecomp maintainer tools and observability links, including Honeycomb trace queries on run pages."
+            description="Show internal Andrecomp maintainer tools and observability links on run pages."
             checked={enableAndrecompDeveloperMode}
             onCheckedChange={(checked) =>
               toggleMutation.mutate({ enableAndrecompDeveloperMode: checked })

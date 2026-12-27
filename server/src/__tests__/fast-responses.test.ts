@@ -1316,8 +1316,8 @@ describe("fast response accepted turns", () => {
       }),
     } as unknown as PluginWorkerManager;
 
-    const prevToken = process.env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN;
-    process.env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN = hostedEnv.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN;
+    vi.stubEnv("ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN", hostedEnv.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN);
+    vi.stubEnv("ANDRECOMP_HIDDEN_SETTINGS", hostedEnv.ANDRECOMP_HIDDEN_SETTINGS);
     try {
       const provider = vi.fn().mockResolvedValue(structuredClone(outcome));
       const authorizeExternal = vi.fn().mockResolvedValue({
@@ -1572,8 +1572,7 @@ describe("fast response accepted turns", () => {
         }),
       ).toBe(false);
     } finally {
-      if (prevToken === undefined) delete process.env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN;
-      else process.env.ANDRECOMP_CLOUD_TENANT_SERVER_TOKEN = prevToken;
+      vi.unstubAllEnvs();
       await rm(catalogRoot, { recursive: true, force: true });
       await db.delete(plugins).where(eq(plugins.id, pluginId));
     }
