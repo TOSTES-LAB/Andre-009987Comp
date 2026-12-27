@@ -53,6 +53,7 @@ import { notifyExternalAgentSettlement } from "../../modules/external-agents/ind
 import { notifyNativeResultCommit } from "../native-result-commit-notifications.js";
 import { releaseRetainedNativeSessionCleanup } from "../retained-native-session-cleanup-notifications.js";
 import { registerIdleLocalWorkProbe, type IdleLocalWork } from "../idle-local-work.js";
+import { registerAttachedTaskRunnerProbe } from "./attached-task-runners.js";
 import { isLeavingRunStartsToReplacement, subscribeRunStartHandoverChanges } from "../run-start-handover.js";
 import type { NativeCleanupOutcome } from "./retained-native-session-cleanup.js";
 import { notifyNativeStatusReassessment } from "../native-status-reassessment-notifications.js";
@@ -192,7 +193,7 @@ import { attemptLaunchesFreshBootstrap, RUNNERD_CONTROL_PLANE_STATE_SCHEMAS, run
   type UnconnectedAuthorityIdentity } from "./native-bootstrap-proof.js";
 import { createNativeDeliverableTextObservation } from "./native-deliverable-text.js";
 import { reconcileControllerJournalWithRunner, refreshRetiredWarmOwnerProjection } from "./warm-controller-journal.js";
-import { inspectPluginRunnerCheckpointSettlement, pendingPluginRunnerSuspend } from "./plugin-runner-checkpoint-recovery.js";
+import { inspectPluginRunnerCheckpointSettlement, isSettledPluginRunnerControlState, pendingPluginRunnerSuspend } from "./plugin-runner-checkpoint-recovery.js";
 import { createNativeGitHubAccess, type NativeGitHubAccess } from "./native-github-access.js";
 import { resolveGitHubOperationCredentials } from "../github-operation-credentials.js";
 import type { ManagedAiCredentialWritebackBinding } from "../managed-ai-credential-writeback.js";
@@ -260,6 +261,7 @@ import { NATIVE_CHECKPOINT_HEADER_INSPECTION_MAX_BYTES, loadNativeRunnerCheckpoi
 import { REMOTE_CONTROLLER_LEASE_MS, REMOTE_RUNNER_RECONNECT_GRACE_MS, localRunnerProcessReconnectGraceMs } from "./native-runner-recovery-contract.js";
 import type { NativeTaskSessionPublicationContext } from "./native-task-session-publication.js";
 import { basename, dirname, join, posix, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   AdapterExecutionResult,
   AdapterRuntimeEvent,
@@ -1787,6 +1789,9 @@ export function readNativeSessionIdleWork(): IdleLocalWork {
 }
 registerIdleLocalWorkProbe(readNativeSessionIdleWork);
 
+registerAttachedTaskRunnerProbe(pluginTaskId => [...warmNativeSessions.values()].some(entry =>
+  entry.pluginTaskId === pluginTaskId && !entry.released && !entry.closeOnReleaseReason));
+
 export const WARM_HANDOFF_CLOSE_DELAY_MS = 1_000;
 
 export const WARM_RUNNER_PARK_DELAY_DEFAULT_MS = 300_000;
@@ -2125,6 +2130,10 @@ export async function closeIdleWarmNativeSessionsForRestart(): Promise<WarmNativ
   });
 }
 
+export async function parkIdleWarmNativeSessionsForShutdown(): Promise<WarmNativeSessionCloseResult> {
+  return closeIdleWarmNativeSessions({ reason: "controller restart", detachReleased: true });
+}
+
 export async function prepareIdleWarmNativeSessionsForSleep(input: {
   canRetire: () => boolean;
 }): Promise<WarmNativeSessionCloseResult> {
@@ -2169,6 +2178,14 @@ async function closeIdleWarmNativeSessions(input: {
   const retryIdleCloseAfterSweep: [string, WarmNativeSession][] = [];
   let stopped = false;
   const closeEntry = async (sessionId: string, entry: WarmNativeSession) => {
+    const retiring = input.detachReleased && !entry.closeOnReleaseReason ? closingWarmNativeSessions.get(sessionId) : undefined;
+    if (retiring) {
+      await Promise.race([retiring.catch(() => undefined), delay(WARM_RUNNER_SWEEP_PARK_LIMIT_MS, undefined, { ref: false })]);
+      if (warmNativeSessions.get(sessionId) !== entry) {
+        closed += 1;
+        return;
+      }
+    }
     if (entry.busy || entry.preparingRunId || executingRunnerdSessionScopes.has(sessionId)
       || (input.canRetire && (entry.instructionPreparationRunId || closingWarmNativeSessions.has(sessionId)))) {
       // A busy turn can complete while another idle session is checkpointing.
@@ -7183,7 +7200,7 @@ export async function recoverPluginRunnerCheckpoint(input: {
     NATIVE_CONTROL_PLANE_STATE_MAX_BYTES, "runner_durable_identity_too_large").toString("utf8");
   const control = record(JSON.parse(controlBytes));
   const pendingSuspend = pendingPluginRunnerSuspend(control, identity);
-  if (!isSettledRemoteWarmControlState(control, identity) && !pendingSuspend) return deny("journal_not_settled");
+  if (!isSettledPluginRunnerControlState(control, identity) && !pendingSuspend) return deny("journal_not_settled");
   const journalUnchanged = () => {
     try {
       return readBoundedNativeFile(controlPath,
@@ -10456,8 +10473,14 @@ async function restoreWarmRunnerdController(input: {
           prior.companyId !== input.execution.binding.companyId || prior.agentId !== input.execution.binding.agentId ||
           prior.sessionId !== nativeSessionKey(input.execution) || typeof prior.runId !== "string" || !prior.runId ||
           typeof prior.issueId !== "string" || !prior.issueId) throw new Error("native_session_supervisor_checkpoint_mismatch");
-      runId = prior.runId;
-      issueId = prior.issueId;
+      const attachedAfterSnapshot = prior.runId !== reference.runId
+        && prior.issueId === input.execution.binding.issueId
+        && reference.runId !== input.execution.binding.runId
+        && pluginRunnerdAuthorityLifecycle(root, reference as RunnerdDurableIdentity) === "suspended";
+      if (!attachedAfterSnapshot) {
+        runId = prior.runId;
+        issueId = prior.issueId;
+      }
     }
   }
   // A prior admission can leave a full projection before later commits under
@@ -12940,6 +12963,16 @@ export function firstMeaningfulAgentEventKind(
     (value): value is string => typeof value === "string" && value.trim().length > 0,
   );
   return text ? kind : null;
+}
+
+function reconciledActiveTurn(
+  event: Pick<PrpEvent, "eventType" | "payload">,
+): boolean {
+  if (event.eventType !== "session.reconciled") return false;
+  const payload = record(event.payload);
+  if (payload.terminalTurnId != null) return false;
+  const activeTurnId = payload.activeTurnId ?? payload.activeProviderTurnId;
+  return typeof activeTurnId === "string" && activeTurnId.trim().length > 0;
 }
 
 export type NativeSessionSteeringState = {
@@ -16074,7 +16107,9 @@ async function executeAndrecompNativeSessionAttempt(
         }
         // Agent output means the turn is under way, even for an attempt that
         // reattached to a turn whose start was saved before a restart.
-        if (firstMeaningfulAgentEventKind(event)) endRunStartup(input.execution.binding.runId);
+        if (firstMeaningfulAgentEventKind(event) || reconciledActiveTurn(event)) {
+          endRunStartup(input.execution.binding.runId);
+        }
         if (!firstAgentEventRecorded && turnStartedAtMs !== null) {
           const kind = firstMeaningfulAgentEventKind(event);
           if (kind) {
@@ -16225,7 +16260,12 @@ async function executeAndrecompNativeSessionAttempt(
       onDuplicateEvent: async (event, cursor) => {
         // A replayed turn start or agent output, after a restart, shows the
         // turn was already under way, so the run is past startup.
-        if (event.eventType === "turn.submitted" || event.eventType === "turn.started" || firstMeaningfulAgentEventKind(event)) {
+        if (
+          event.eventType === "turn.submitted" ||
+          event.eventType === "turn.started" ||
+          firstMeaningfulAgentEventKind(event) ||
+          reconciledActiveTurn(event)
+        ) {
           endRunStartup(input.execution.binding.runId);
         }
         await input.onPersistedNativeLog?.(cursor, formatNativeRunLogEvent(event));

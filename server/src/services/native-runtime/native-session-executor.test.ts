@@ -28,6 +28,7 @@ import {
   nativeStagedAttachmentRefusal,
   type NativeStagedAttachmentRefusal,
 } from "./native-staged-attachment-diagnostics.js";
+import { hasAttachedTaskRunner } from "./attached-task-runners.js";
 import * as pluginTaskRuntime from "./plugin-runner-task.js";
 import * as completionFeedback from "./native-completion-feedback.js";
 import { environmentTaskOperationSchema } from "@andrecomp/plugin-sdk";
@@ -496,6 +497,7 @@ import {
   nativeSessionWorkspaceScope,
   reserveWarmNativeInstructionDirectory,
   closeIdleWarmNativeSessionsForRestart,
+  parkIdleWarmNativeSessionsForShutdown,
   prepareIdleWarmNativeSessionsForSleep,
   warmRunnerParkDelayMs,
   LOCAL_WARM_IDLE_SESSION_LIMIT,
@@ -11733,6 +11735,62 @@ describe("native startup stage after a restart", () => {
     } finally { finishRunStartupStages(runId); }
     expect(before).not.toBeNull();
     expect(after).toEqual({ stage: null, sessionResumed: false });
+  });
+
+  it.each([
+    ["committed activeTurnId", "committed", { activeTurnId: "turn-in-flight", terminalTurnId: null }],
+    ["committed activeProviderTurnId", "committed", { activeProviderTurnId: "provider-turn-in-flight" }],
+    ["replayed activeTurnId", "duplicate", { activeTurnId: "turn-in-flight", terminalTurnId: null }],
+  ] as const)("ends startup when a resumed reattached run reconciles an active turn (%s)", async (_label, delivery, reconciledPayload) => {
+    const runId = execution.binding.runId;
+    const event = (eventType: string, payload: Record<string, unknown>) => ({
+      eventType, payload, itemId: "message", emittedAt: new Date().toISOString(),
+    }) as PrpEvent;
+    beginRunStartupStages({ id: runId, companyId: execution.binding.companyId, agentId: execution.binding.agentId, issueId: null });
+    let afterResumed: unknown, afterReconciled: unknown;
+    state.execute.mockReset().mockImplementationOnce(async () => {
+      await accountingEvents.committed!(event("session.resumed", { providerSessionId: "provider-1" }));
+      afterResumed = getRunStartupStage(runId);
+      if (delivery === "committed") {
+        await accountingEvents.committed!(event("session.reconciled", reconciledPayload));
+      } else {
+        await accountingEvents.duplicate!(event("session.reconciled", reconciledPayload));
+      }
+      afterReconciled = getRunStartupStage(runId);
+      return { result: { summary: "cancelled" }, terminal: { runTerminalState: "cancelled" },
+        turnId: "turn", normalizedSessionId: "session", providerSessionId: null,
+        driverKind: "test", driverVersion: "1", nativeEventCount: 1, highestContiguousSourceSeq: 1 };
+    });
+    try {
+      await executeAndrecompNativeSession({ db: leaseDb(), execution, runnerInstanceId: "runner", onEvent: async () => {} });
+    } finally { finishRunStartupStages(runId); }
+    expect(afterResumed).toEqual({ stage: "starting_agent", sessionResumed: true });
+    expect(afterReconciled).toEqual({ stage: null, sessionResumed: true });
+  });
+
+  it.each([
+    ["idle session", { activeTurnId: null, terminalTurnId: null }],
+    ["settled terminal turn", { activeTurnId: "turn-1", terminalTurnId: "turn-1" }],
+    ["null provider turn", { activeProviderTurnId: null, previousProviderTurnId: "turn-1" }],
+  ] as const)("keeps startup stage when session.reconciled has no active turn (%s)", async (_label, reconciledPayload) => {
+    const runId = execution.binding.runId;
+    const event = (eventType: string, payload: Record<string, unknown>) => ({
+      eventType, payload, itemId: "message", emittedAt: new Date().toISOString(),
+    }) as PrpEvent;
+    beginRunStartupStages({ id: runId, companyId: execution.binding.companyId, agentId: execution.binding.agentId, issueId: null });
+    let afterReconciled: unknown;
+    state.execute.mockReset().mockImplementationOnce(async () => {
+      await accountingEvents.committed!(event("session.resumed", { providerSessionId: "provider-1" }));
+      await accountingEvents.committed!(event("session.reconciled", reconciledPayload));
+      afterReconciled = getRunStartupStage(runId);
+      return { result: { summary: "cancelled" }, terminal: { runTerminalState: "cancelled" },
+        turnId: "turn", normalizedSessionId: "session", providerSessionId: null,
+        driverKind: "test", driverVersion: "1", nativeEventCount: 1, highestContiguousSourceSeq: 1 };
+    });
+    try {
+      await executeAndrecompNativeSession({ db: leaseDb(), execution, runnerInstanceId: "runner", onEvent: async () => {} });
+    } finally { finishRunStartupStages(runId); }
+    expect(afterReconciled).toEqual({ stage: "starting_agent", sessionResumed: true });
   });
 });
 
@@ -29996,6 +30054,7 @@ describe("runnerd provider runtime wiring", () => {
 
   it.each([
     ["idle timeout", undefined], ["early park", "50"], ["controller restart", undefined], ["tenant sleep", undefined], ["unconfirmed park", undefined], ["a follow-up ends", undefined],
+    ["shutdown start", undefined], ["restart during a park", "50"],
   ] as const)("keeps a settled warm Runner running until %s, then parks it", async (retirement, parkDelay) => {
     await closeIdleWarmNativeSessionsForRestart();
     vi.stubEnv("ANDRECOMP_WARM_RUNNER_PARK_DELAY_MS", parkDelay);
@@ -30014,7 +30073,10 @@ describe("runnerd provider runtime wiring", () => {
       launchPreparationVersion: 1, projectAuthCheckVersion: 1, warmTaskVersion: 1, releaseResumeVersion: 1,
       runner: { version: "fixture", digest: `sha256:${"a".repeat(64)}` } }));
     let settledRunId = source.runId;
+    let finishPark = () => {};
+    const parking = retirement === "restart during a park" ? new Promise<void>(resolve => { finishPark = resolve; }) : undefined;
     const release = vi.fn(async () => {
+      await parking;
       if (retirement === "unconfirmed park") throw new Error("fixture lost release reply");
       return { ...source, runId: settledRunId };
     });
@@ -30061,7 +30123,18 @@ describe("runnerd provider runtime wiring", () => {
       }
       expect(release).not.toHaveBeenCalled();
       expect(readNativeSessionIdleWork()).toBe("present");
+      expect(hasAttachedTaskRunner("retained-task")).toBe(true);
+      expect(hasAttachedTaskRunner("other-task")).toBe(false);
       if (retirement === "controller restart" || retirement === "a follow-up ends") expect(await closeIdleWarmNativeSessionsForRestart()).toMatchObject({ closed: 1, failed: 0 });
+      if (retirement === "shutdown start") expect(await parkIdleWarmNativeSessionsForShutdown()).toMatchObject({ closed: 1, failed: 0 });
+      if (retirement === "restart during a park") {
+        await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+        const sweep = closeIdleWarmNativeSessionsForRestart();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        finishPark();
+        expect(await sweep).toMatchObject({ closed: 1, busy: 0, failed: 0 });
+        expect(release).toHaveBeenCalledOnce();
+      }
       if (retirement === "tenant sleep") expect(await prepareIdleWarmNativeSessionsForSleep({ canRetire: () => true })).toMatchObject({ closed: 1, failed: 0 });
       if (retirement === "early park") {
         await vi.waitFor(() => expect(readNativeSessionIdleWork()).toBe("none"));
@@ -30071,6 +30144,7 @@ describe("runnerd provider runtime wiring", () => {
       await vi.waitFor(() => expect(retired).toHaveBeenCalledOnce(), { timeout: 3_000 });
       await vi.waitFor(() => expect(readNativeSessionIdleWork()).toBe("none"));
       expect(release).toHaveBeenCalled();
+      expect(hasAttachedTaskRunner("retained-task")).toBe(false);
       expect(retirement === "unconfirmed park" ? detachControllerForRestart : close).not.toHaveBeenCalled();
     } finally { await closeIdleWarmNativeSessionsForRestart(); }
   });
