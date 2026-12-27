@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdapterExecutionTarget } from "./execution-target.js";
 import {
   buildDirectRunnerConnectUrl,
+  resolveConfiguredRunnerPublicUrl,
   resolveAndrecompRunnerTransport,
   type RunnerIngressEndpoint,
 } from "./runner-connectivity.js";
@@ -281,5 +282,124 @@ describe("andrecomp runner transport routing", () => {
         runId: "00000000-0000-4000-8000-000000000001",
       }),
     ).toThrow();
+  });
+
+  describe("resolveConfiguredRunnerPublicUrl", () => {
+    const nonIngressSandboxTarget: AdapterExecutionTarget = {
+      kind: "remote",
+      transport: "sandbox",
+      providerKey: "azure-foundry",
+      remoteCwd: "/workspace",
+      effectiveCapabilities: {
+        ...capabilities,
+        runnerWebSocketIngress: false,
+      },
+    };
+
+    const sshTarget: AdapterExecutionTarget = {
+      kind: "remote",
+      transport: "ssh",
+      remoteCwd: "/workspace",
+      spec: {
+        host: "runner.internal",
+        port: 22,
+        username: "runner",
+        remoteWorkspacePath: "/workspace",
+        remoteCwd: "/workspace",
+        privateKey: null,
+        knownHosts: null,
+        strictHostKeyChecking: true,
+      },
+    };
+
+    it("derives wss:// URL from HTTPS ANDRECOMP_PUBLIC_URL for non-ingress remote sandbox targets", () => {
+      expect(
+        resolveConfiguredRunnerPublicUrl({
+          env: { ANDRECOMP_PUBLIC_URL: "https://andrecomp.example.test" },
+          target: nonIngressSandboxTarget,
+        }),
+      ).toBe("wss://andrecomp.example.test");
+
+      expect(
+        resolveConfiguredRunnerPublicUrl({
+          env: { ANDRECOMP_PUBLIC_URL: "https://andrecomp.example.test:8443/base/" },
+          target: {
+            kind: "remote",
+            transport: "sandbox",
+            providerKey: "azure-foundry",
+            remoteCwd: "/workspace",
+          },
+        }),
+      ).toBe("wss://andrecomp.example.test:8443/base");
+    });
+
+    it("returns explicit ANDRECOMP_RUNNER_PUBLIC_URL verbatim over ANDRECOMP_PUBLIC_URL", () => {
+      expect(
+        resolveConfiguredRunnerPublicUrl({
+          env: {
+            ANDRECOMP_RUNNER_PUBLIC_URL: "  wss://runner.example.test  ",
+            ANDRECOMP_PUBLIC_URL: "https://andrecomp.example.test",
+          },
+          target: nonIngressSandboxTarget,
+        }),
+      ).toBe("wss://runner.example.test");
+
+      expect(
+        resolveConfiguredRunnerPublicUrl({
+          env: {
+            ANDRECOMP_RUNNER_PUBLIC_URL: "ws://insecure.example.test",
+            ANDRECOMP_PUBLIC_URL: "https://andrecomp.example.test",
+          },
+          target: nonIngressSandboxTarget,
+        }),
+      ).toBe("ws://insecure.example.test");
+    });
+
+    it.each([
+      "",
+      "   ",
+      "not-a-valid-url",
+      "http://127.0.0.1:3100",
+      "http://andrecomp.example.test",
+      "wss://andrecomp.example.test",
+      "https://user@andrecomp.example.test",
+      "https://user:secret@andrecomp.example.test",
+      "https://andrecomp.example.test?token=secret",
+      "https://andrecomp.example.test#fragment",
+    ])("returns null for non-HTTPS or unsafe ANDRECOMP_PUBLIC_URL %j", (publicUrl) => {
+      expect(
+        resolveConfiguredRunnerPublicUrl({
+          env: {
+            ANDRECOMP_RUNNER_PUBLIC_URL: "",
+            ANDRECOMP_PUBLIC_URL: publicUrl,
+          },
+          target: nonIngressSandboxTarget,
+        }),
+      ).toBeNull();
+    });
+
+    it("does not derive from ANDRECOMP_PUBLIC_URL for ssh, local, null, or ingress-capable sandbox targets", () => {
+      const env = {
+        ANDRECOMP_RUNNER_PUBLIC_URL: "",
+        ANDRECOMP_PUBLIC_URL: "https://andrecomp.example.test",
+      };
+
+      expect(resolveConfiguredRunnerPublicUrl({ env, target: sshTarget })).toBeNull();
+      expect(resolveConfiguredRunnerPublicUrl({ env, target: { kind: "local" } })).toBeNull();
+      expect(resolveConfiguredRunnerPublicUrl({ env, target: null })).toBeNull();
+      expect(resolveConfiguredRunnerPublicUrl({ env })).toBeNull();
+      expect(
+        resolveConfiguredRunnerPublicUrl({
+          env,
+          target: {
+            kind: "remote",
+            transport: "sandbox",
+            providerKey: "daytona",
+            remoteCwd: "/workspace",
+            effectiveCapabilities: capabilities,
+          },
+        }),
+      ).toBeNull();
+    });
   });
 });

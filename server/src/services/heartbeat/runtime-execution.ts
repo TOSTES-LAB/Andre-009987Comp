@@ -45,6 +45,7 @@ import { recordLegacyWorkspaceRestoreFailure } from "../legacy-execution-recover
 import { configuredEnvironmentProjection } from "../../vendor/andrecomp-runner/index.js";
 import { isRemoteSandboxExecutionTarget } from "@andrecomp/adapter-utils/execution-target";
 import { observabilitySecretValues } from "@andrecomp/adapter-utils/agent-observability";
+import { resolveConfiguredRunnerPublicUrl } from "@andrecomp/adapter-utils/runner-connectivity";
 import { buildAgentIdentityEnv } from "@andrecomp/adapter-utils/server-utils";
 import { externalObjectService } from "../external-objects.js";
 import { isAgentDirectoryCopy } from "../agent-directory-working-copies.js";
@@ -907,8 +908,19 @@ export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExe
               runnerIngressAuthorized: isRunnerIngressAuthorized(
                 nativeRuntimeResolution,
               ),
-              runnerPublicUrl:
-                runtimeEnv.ANDRECOMP_RUNNER_PUBLIC_URL?.trim() || null,
+              runnerPublicUrl: resolveConfiguredRunnerPublicUrl({
+                env: {
+                  ANDRECOMP_RUNNER_PUBLIC_URL:
+                    "ANDRECOMP_RUNNER_PUBLIC_URL" in runtimeEnv
+                      ? runtimeEnv.ANDRECOMP_RUNNER_PUBLIC_URL
+                      : process.env.ANDRECOMP_RUNNER_PUBLIC_URL,
+                  ANDRECOMP_PUBLIC_URL:
+                    "ANDRECOMP_PUBLIC_URL" in runtimeEnv
+                      ? runtimeEnv.ANDRECOMP_PUBLIC_URL
+                      : process.env.ANDRECOMP_PUBLIC_URL,
+                },
+                target: executionTarget,
+              }),
               runnerCaBundlePath:
                 runtimeEnv.ANDRECOMP_RUNNER_CA_BUNDLE_PATH?.trim() ||
                 null,

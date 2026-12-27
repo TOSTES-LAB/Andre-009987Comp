@@ -139,6 +139,7 @@ export {
   ANDRECOMP_RUNNER_CONNECT_PATH_PREFIX,
   AndrecompRunnerTransportError,
   buildDirectRunnerConnectUrl,
+  resolveConfiguredRunnerPublicUrl,
   resolveAndrecompRunnerTransport,
 } from "./runner-connectivity.js";
 export type {
