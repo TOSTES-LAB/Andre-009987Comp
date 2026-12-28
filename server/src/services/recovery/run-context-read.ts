@@ -8,6 +8,7 @@ const recoveryContextKeys = [
   "providerQuotaRetryNotBefore", "transientRetryNotBefore",
   "dispositionRepairAttempt", "dispositionRepairFingerprint", "legacyDispositionEpisode", "interruptedDispositionEpisode",
   "reviewPathRecoveryAttempt", "reviewPathConsumedRef", "interactionId", "approvalId",
+  "interactionStatus", "interactionKind", "connectionIntentResolution", "mutation", "dependencyBlockedInteraction",
   "clearReason", "monitorAttemptCount", "wakeCommentIds", "wakeCommentId", "commentId",
   "externalChatContinuation", "andrecompWake", "andrecompWorkspace",
   "strandedSucceededAttempt", "strandedSucceededMaxAttempts", "strandedSucceededSourceRunId",
