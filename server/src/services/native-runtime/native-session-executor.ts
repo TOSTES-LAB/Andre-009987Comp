@@ -604,6 +604,15 @@ export function prefetchPluginTaskDescriptionForRun(
   prefetchedPluginTaskDescriptions.set(runId, { taskId, promise: safePromise });
 }
 
+export function hasIdleWarmPluginTaskSession(taskId: string): boolean {
+  for (const entry of warmNativeSessions.values()) {
+    if (entry.pluginTaskId === taskId) {
+      return !entry.busy && !entry.released && entry.closeOnReleaseReason === undefined;
+    }
+  }
+  return false;
+}
+
 export function clearPrefetchedPluginTaskDescriptionForRun(runId: string): void {
   prefetchedPluginTaskDescriptions.delete(runId);
 }
@@ -1877,7 +1886,9 @@ export async function claimWarmNativeInstructionCopy(input: {
   entry.busy = true;
   if (entry.idleTimer !== null) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
+  let retireStarted = false;
   const retire = async (reason: string) => {
+    retireStarted = true;
     if (warmNativeSessions.get(scope) !== entry) return;
     entry.closeOnReleaseReason = reason;
     try {
@@ -1905,7 +1916,13 @@ export async function claimWarmNativeInstructionCopy(input: {
       if (entry.instructionPreparationRunId === input.runId) await retire("warm instruction preparation abandoned");
     };
   } catch (error) {
-    if (entry.closeOnReleaseReason === undefined) await retire("warm instruction preparation failed");
+    try {
+      if (!retireStarted) {
+        await retire(entry.closeOnReleaseReason ?? "warm instruction preparation failed");
+      }
+    } finally {
+      entry.busy = false;
+    }
     throw error;
   }
 }
@@ -8435,7 +8452,7 @@ async function migrateRunnerdStateRoot(input: {
         // different sandbox, where its Runner cannot be. Send the next attempt there.
         const target = input.runnerExecutionTarget;
         if (verification === "terminal_state_indeterminate" && target?.kind === "remote" && target.transport === "sandbox"
-          && !target.runnerTask && target.sandboxLeaseAcquisition?.outcome === "resumed") {
+          && target.sandboxLeaseAcquisition?.outcome === "resumed") {
           throw new NativePredecessorRetirementUnprovenError(identity.runId ?? null,
             target.sandboxLeaseAcquisition.providerLeaseId ?? null, refusal);
         }
@@ -12475,6 +12492,7 @@ function classifyNativeSessionFailure(
   | typeof PORTABLE_TASK_OWNERSHIP_UNVERIFIED_PREFIX
   | NativeAttachmentStagingRefusalCode
   | "configuration_incomplete"
+  | "native_session_supervisor_busy"
   | "native_session_interrupted" {
   if (findNativePredecessorRetirementUnproven(error)) return NATIVE_PREDECESSOR_RETIREMENT_UNPROVEN_CODE;
   if (findNativeFailedBeforeProviderTurn(error)) return NATIVE_FAILED_BEFORE_PROVIDER_TURN_CODE;
@@ -12709,6 +12727,9 @@ function classifyNativeSessionFailure(
   if (/\bdot_remote_workspace_access_unavailable\b/.test(message)) {
     return "dot_remote_workspace_access_unavailable";
   }
+  if (/\bnative_session_supervisor_busy\b/.test(message)) {
+    return "native_session_supervisor_busy";
+  }
   if (sandboxProviderFailureLabel(error).label === "sandbox_not_running") {
     return "provider_transport_failed";
   }
@@ -12887,6 +12908,7 @@ export async function nativeProviderRecoveryEvidence(input: {
     "provider_session_open_timeout",
     "local_runtime_api_listener_unavailable",
     "dot_remote_workspace_access_unavailable",
+    "native_session_supervisor_busy",
   ]).has(input.sourceFailureCode)
     || preSessionPluginTaskUnavailable
     || input.sourceFailureCode === "runner_remote_provider_verification_unavailable" && !!input.bootstrap
@@ -15501,6 +15523,33 @@ async function executeAndrecompNativeSessionAttempt(
     ? stagedRestart.checkpoint : undefined;
   let executionContext: NativeExecutionContext | undefined;
   let claimedStartupContextCleared = false;
+  let mainTurnCompleted = false;
+  let skipFallbackWarmRelease = false;
+  let detachingWarmEntry = false;
+  const releaseLeakedWarmEntry = async () => {
+    if (warmSessionId === null || lifecyclePolicy.mode !== "warm" || skipFallbackWarmRelease) return;
+    const ownedWarm = warmNativeSessions.get(warmSessionId);
+    if (!ownedWarm || ownedWarm.ownerToken !== warmSessionOwnerToken || !ownedWarm.busy || ownedWarm.finishRelease) {
+      return;
+    }
+    if (detachingWarmEntry || nativeRunsDetachingForRestart.has(input.execution.binding.runId)) {
+      if (ownedWarm.idleTimer !== null) clearTimeout(ownedWarm.idleTimer);
+      ownedWarm.idleTimer = null;
+      ownedWarm.busy = false;
+      forgetWarmNativeSession(warmSessionId, ownedWarm);
+      return;
+    }
+    await releaseWarmNativeSession(
+      warmSessionId,
+      warmSessionOwnerToken,
+      lifecyclePolicy.idleTimeoutMs,
+      true,
+    ).catch(() => {
+      if (warmNativeSessions.get(warmSessionId) === ownedWarm && ownedWarm.ownerToken === warmSessionOwnerToken) {
+        ownedWarm.busy = false;
+      }
+    });
+  };
   const finishStartupContextForFallback = async () => {
     if (claimedStartupContext && !claimedStartupContextCleared) {
       const context = claimedStartupContext;
@@ -15694,12 +15743,13 @@ async function executeAndrecompNativeSessionAttempt(
   if (warmSessionId !== null && warmConfigDigest !== null && canRecoverWarmOwner) {
     const initialRegistered = warmNativeSessions.get(warmSessionId);
     if (
-      initialRegistered &&
-      !initialRegistered.released &&
-      isDifferentSandboxTarget(initialRegistered, input.runnerExecutionTarget) &&
-      (initialRegistered.busy ||
-        settlingNativeSessionScopes.has(warmSessionId) ||
-        closingWarmNativeSessions.has(warmSessionId))
+      settlingNativeSessionScopes.has(warmSessionId) ||
+      closingWarmNativeSessions.has(warmSessionId) ||
+      (initialRegistered &&
+        !initialRegistered.released &&
+        initialRegistered.busy &&
+        (isDifferentSandboxTarget(initialRegistered, input.runnerExecutionTarget) ||
+          initialRegistered.finishRelease !== undefined))
     ) {
       await timeController("wait_warm_settled", () => (claimedStartupContext
         ? claimedStartupContext.wait(() => waitForWarmNativeSessionSettled(warmSessionId))
@@ -16410,9 +16460,19 @@ async function executeAndrecompNativeSessionAttempt(
           ? entry.warmAttachState?.pluginTaskDescription : undefined;
         const priorDescription = pluginTaskDescription?.taskId === taskTarget.sandboxLeaseAcquisition?.providerLeaseId
           ? pluginTaskDescription : (usedCachedEntryDescription = cachedEntryDescription !== undefined, cachedEntryDescription);
+        const prefetchedDescription = !priorDescription && entry && !entry.released && !input.restartRecovery
+          ? takePrefetchedPluginTaskDescriptionForRun(input.execution.binding.runId, taskTarget.sandboxLeaseAcquisition?.providerLeaseId)
+          : undefined;
+        const readPluginTaskDescription = async () => {
+          const prefetched = await prefetchedDescription;
+          if (prefetched && prefetched.taskId === entry?.pluginTaskId) return prefetched;
+          return executionContext
+            ? taskTarget.runnerTask!({ kind: "describe" }, { executionContext })
+            : taskTarget.runnerTask!({ kind: "describe" });
+        };
         const describePluginTask = async () => priorDescription ?? environmentTaskResultSchema.parse(await timeController("plugin_task_describe", () => (executionContext
-          ? executionContext.wait(() => taskTarget.runnerTask!({ kind: "describe" }, { executionContext }))
-          : taskTarget.runnerTask!({ kind: "describe" }))));
+          ? executionContext.wait(readPluginTaskDescription)
+          : readPluginTaskDescription())));
         const shouldOverlapWarmApps = !priorDescription && needsWarmAppCheck && (!entry?.busy || entry.instructionPreparationRunId === input.execution.binding.runId);
         if (shouldOverlapWarmApps) {
           prestartWakeBinding();
@@ -16604,12 +16664,17 @@ async function executeAndrecompNativeSessionAttempt(
       }
     }
   }
-  if ((claimedStartupContext && executionContext !== claimedStartupContext) || (executionContext && !existingWarmSession && !remoteWarmRecovery?.releasedSource)) {
-    if (claimedStartupContext && !claimedStartupContextCleared) {
-      await timeController("startup_context_fallback", finishStartupContextForFallback);
-    } else {
-      await finishStartupContextForFallback();
+  try {
+    if ((claimedStartupContext && executionContext !== claimedStartupContext) || (executionContext && !existingWarmSession && !remoteWarmRecovery?.releasedSource)) {
+      if (claimedStartupContext && !claimedStartupContextCleared) {
+        await timeController("startup_context_fallback", finishStartupContextForFallback);
+      } else {
+        await finishStartupContextForFallback();
+      }
     }
+  } catch (error) {
+    await releaseLeakedWarmEntry();
+    throw error;
   }
   async function resolvePendingGovernedWait(options: { midTurn?: boolean } = {}) {
     const interaction = await readPendingGovernedWaitInteraction(input.db, {
@@ -18105,6 +18170,7 @@ async function executeAndrecompNativeSessionAttempt(
     activeNativeSessions.delete(input.execution.binding.runId);
     clearSteeringDeliveries(input.execution.binding.runId);
     clearNativeRuntimeRequestResolutions(input.execution.binding.runId);
+    mainTurnCompleted = true;
   } catch (error) {
     // A failed turn releases its warm session here, before the finally below:
     // mark the scope settling first so a follow-up waits for that release too.
@@ -18127,6 +18193,7 @@ async function executeAndrecompNativeSessionAttempt(
     // controller adopts the run through restart recovery.
     if (nativeRunsDetachingForRestart.has(input.execution.binding.runId)
       || error instanceof LocalRuntimeApiListenerClosedError) {
+      detachingWarmEntry = true;
       await leaseRenewal.stop().catch(() => undefined);
       liveQuestions.close();
       activeNativeSessions.delete(input.execution.binding.runId);
@@ -19072,18 +19139,31 @@ async function executeAndrecompNativeSessionAttempt(
     } finally {
       // Even a secondary logging/recovery-write failure cannot authorize
       // heartbeat to release the retained process or its task ownership.
-      if (ownershipUnverified) throw new NativeRunnerOwnershipUnverifiedError();
+      if (ownershipUnverified) {
+        skipFallbackWarmRelease = true;
+        throw new NativeRunnerOwnershipUnverifiedError();
+      }
       if (protocolIntegrityFailure !== null) throw protocolIntegrityFailure;
     }
   } finally {
     // The provider turn is over, whether it succeeded or threw: what follows is
     // release and hand-back, which a follow-up's admission may wait for
     // (`warmSessionReleaseWait`). The outer execution's finally clears it.
-    settlingNativeSessionScopes.set(nativeSessionScopeKey(input.execution), input.execution.binding.runId);
-    releaseGitHubRun?.();
-    if (githubAccess && (!warmSessionId || warmNativeSessions.get(warmSessionId)?.githubAccess !== githubAccess)) {
-      const preserveLaunchers = nativeRunsDetachingForRestart.has(input.execution.binding.runId);
-      await timeController("github_stop", () => githubAccess!.stop({ preserveLaunchers }));
+    let cleanupFailed = false;
+    try {
+      settlingNativeSessionScopes.set(nativeSessionScopeKey(input.execution), input.execution.binding.runId);
+      releaseGitHubRun?.();
+      if (githubAccess && (!warmSessionId || warmNativeSessions.get(warmSessionId)?.githubAccess !== githubAccess)) {
+        const preserveLaunchers = nativeRunsDetachingForRestart.has(input.execution.binding.runId);
+        await timeController("github_stop", () => githubAccess!.stop({ preserveLaunchers }));
+      }
+    } catch (error) {
+      cleanupFailed = true;
+      throw error;
+    } finally {
+      if (!mainTurnCompleted || cleanupFailed) {
+        await releaseLeakedWarmEntry();
+      }
     }
   }
   let postExecutionFailed = false;
@@ -19317,6 +19397,8 @@ async function executeAndrecompNativeSessionAttempt(
       }
       if (!postExecutionFailed) throw error;
       logger.warn({ runId: input.execution.binding.runId }, "Native finalization claim release failed after an earlier error");
+    } finally {
+      await releaseLeakedWarmEntry();
     }
   }
   const terminal = applyNativeAcceptedOutcome(acceptedOutcome, native.terminal);
