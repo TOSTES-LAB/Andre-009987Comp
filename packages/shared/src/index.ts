@@ -1,4 +1,20 @@
 export {
+  ISSUE_TIMER_STATUSES,
+  type IssueTimerStatus,
+  type IssueTimer,
+} from "./types/issue-timer.js";
+export {
+  ISSUE_TIMER_LABEL_MAX_LENGTH,
+  ISSUE_TIMER_PROMPT_MAX_LENGTH,
+  ISSUE_TIMER_TIMEZONE_MAX_LENGTH,
+  ISSUE_TIMER_IDEMPOTENCY_KEY_MAX_LENGTH,
+  issueTimerStatusSchema,
+  createIssueTimerSchema,
+  updateIssueTimerSchema,
+  type CreateIssueTimerInput,
+  type UpdateIssueTimerInput,
+} from "./validators/issue-timer.js";
+export {
   COMPUTER_FILE_UPLOAD_CONTENT_ENCODINGS,
   DEFAULT_COMPUTER_FILE_UPLOAD_MAX_BYTES,
   type ComputerFileUploadContentEncoding,
@@ -1052,6 +1068,9 @@ export type {
   ClearAgentErrorResponse,
   AgentPermissions,
   AgentProjectAccess,
+  AgentVisibility,
+  AgentAccessSubjectType,
+  AgentAccessMember,
   AgentPublicIdentity,
   AgentInstructionsBundleMode,
   AgentInstructionsFileSummary,
@@ -1452,6 +1471,7 @@ export type {
   ApprovalComment,
   BudgetAttemptBreakdown,
   BudgetPolicy,
+  AgentUnpricedUsage,
   BudgetPolicySummary,
   BudgetIncident,
   BudgetOverview,
@@ -2154,6 +2174,12 @@ export {
   agentPermissionsSchema,
   updateAgentPermissionsSchema,
   addAgentProjectAccessSchema,
+  agentVisibilitySchema,
+  agentAccessMemberInputSchema,
+  addAgentAccessMemberSchema,
+  setAgentAccessMembersSchema,
+  type AddAgentAccessMember,
+  type SetAgentAccessMembers,
   type CreateAgent,
   type BuiltInAgentProvision,
   type BuiltInAgentReset,
@@ -3318,6 +3344,7 @@ export {
   type EnvironmentAccessMember,
   type EnvironmentAccessSubjectType,
 } from "./types/environment.js";
+export { AGENT_VISIBILITIES, AGENT_ACCESS_SUBJECT_TYPES } from "./types/agent.js";
 export { PROJECT_ACCESS_SUBJECT_TYPES, PROJECT_CONTEXT_ITEM_KINDS } from "./types/project.js";
 export { ISSUE_ACCESS_SUBJECT_TYPES, ISSUE_ACCESS_GRANT_SOURCES } from "./types/issue.js";
 export {
@@ -3326,3 +3353,5 @@ export {
   CONNECTION_GRANT_MEMBER_SUBJECT_TYPES,
 } from "./types/tool-access.js";
 export { connectionGrantMemberSubjectTypeSchema } from "./validators/tool-access.js";
+
+export * from "./chat-coordination.js";

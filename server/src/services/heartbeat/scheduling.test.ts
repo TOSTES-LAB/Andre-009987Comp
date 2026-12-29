@@ -27,6 +27,7 @@ import { AndrecompRunnerToolAuthority } from "../native-runtime/andrecomp-runner
 import { finalizeNativeRun } from "../native-runtime/native-run-finalizer.js";
 import { nativeCompletionFeedback } from "../native-runtime/native-completion-feedback.js";
 import type { PrpStructuredRunResult } from "../../vendor/andrecomp-runner/index.js";
+import { resetTables } from "../../__tests__/helpers/reset-tables.js";
 
 vi.mock("../live-events.js", () => ({ publishLiveEvent: vi.fn() }));
 
@@ -107,7 +108,7 @@ describe.skipIf(!postgres.supported)("heartbeat scheduling database boundary", (
   });
   beforeEach(async () => {
     await reconcileDatabaseWork(db, DELIVERY_QUEUES.issueMonitors);
-    await db.execute(sql`truncate table companies restart identity cascade`);
+    await resetTables(db, "companies");
   });
 
   async function fixture(adapterType = "andrecomp_runner") {

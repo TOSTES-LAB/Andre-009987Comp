@@ -62,6 +62,7 @@ describe("low-trust preflight denial continuation", () => {
   it.each([
     "andrecomp_runner_attachment_staging_not_authorized",
     "andrecomp_runner_attachment_staging_count_denied",
+    "workspace_provider_failed",
   ] as const)(
     "treats %s as non-retryable for continuation recovery",
     (code) => {
