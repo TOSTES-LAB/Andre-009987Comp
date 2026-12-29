@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { McpPrincipal } from "../../services/public-mcp/oauth.js";
-import { grokDirectWrites } from "./grok-direct-writes.js";
+import { directTaskWrites } from "./direct-task-writes.js";
 
-const create = grokDirectWrites.find((tool) => tool.name === "andrecomp_grok_create_task")!;
-const comment = grokDirectWrites.find((tool) => tool.name === "andrecomp_grok_comment_task")!;
-const update = grokDirectWrites.find((tool) => tool.name === "andrecomp_grok_update_task")!;
+const create = directTaskWrites("andrecomp_grok", "Grok Bot", "grok-mcp").find((tool) => tool.name === "andrecomp_grok_create_task")!;
+const comment = directTaskWrites("andrecomp_grok", "Grok Bot", "grok-mcp").find((tool) => tool.name === "andrecomp_grok_comment_task")!;
+const update = directTaskWrites("andrecomp_grok", "Grok Bot", "grok-mcp").find((tool) => tool.name === "andrecomp_grok_update_task")!;
 const companyId = randomUUID();
 const agentId = randomUUID();
 const userId = randomUUID();

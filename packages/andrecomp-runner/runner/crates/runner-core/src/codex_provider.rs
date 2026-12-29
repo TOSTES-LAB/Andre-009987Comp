@@ -166,6 +166,7 @@ const OPENCODE_PROVIDER_ENVIRONMENT_KEYS: &[&str] = &[
     "ANDRECOMP_AI_PROXY_TOKEN",
     "ANDRECOMP_OPENROUTER_PROXY_URL",
     "ANDRECOMP_OPENROUTER_PROXY_TOKEN",
+    "ANDRECOMP_RUNNER_OPENROUTER_IGNORED_HOSTS",
     "ANDRECOMP_AGENT_KEY_ID",
     "ANDRECOMP_AGENT_PUBLIC_KEY",
     "ANDRECOMP_AGENT_PRIVATE_KEY",
@@ -6997,6 +6998,12 @@ done
     #[test]
     fn does_not_forward_an_ambient_opencode_command_override() {
         assert!(!OPENCODE_PROVIDER_ENVIRONMENT_KEYS.contains(&"ANDRECOMP_OPENCODE_COMMAND"));
+    }
+
+    #[test]
+    fn forwards_the_operator_openrouter_host_exclusion() {
+        assert!(OPENCODE_PROVIDER_ENVIRONMENT_KEYS
+            .contains(&"ANDRECOMP_RUNNER_OPENROUTER_IGNORED_HOSTS"));
     }
 
     #[test]

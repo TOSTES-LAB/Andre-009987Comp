@@ -163,6 +163,7 @@ import { agentService } from "../agents.js";
 import { approvalService } from "../approvals.js";
 import { documentService } from "../documents.js";
 import { issueService } from "../issues.js";
+import { searchWords } from "../search-words.js";
 import { issueThreadInteractionService } from "../issue-thread-interactions.js";
 import { readPersistedConfirmationDecision } from "../confirmation-decision.js";
 import { getNativeReviewAssignment, readNativeReviewAssignmentContext, type NativeReviewAssignmentContext } from "./native-review-participant.js";
@@ -538,6 +539,7 @@ type ContextAccessSource = {
 };
 
 const REQUEST_WORDING = "The person sees only the card, often in another conversation, and not your progress messages. When work cannot go on, the first sentence says what is missing and that the work waits for it. When you ask which one they mean, offer the ones you found as options.";
+const MUSE_HISTORY_BATCH_LIMIT = 50;
 
 export class AndrecompRunnerToolAuthority {
   #taskAttachmentCache = new TaskAttachmentReadCache();
@@ -727,6 +729,14 @@ export class AndrecompRunnerToolAuthority {
               ((this.binding.executionTargetKind ?? "local") === "local" || Boolean(this.binding.readRemoteWorkspaceFile || this.binding.readRemoteTaskFile)))),
       ).map((rawDescriptor) => {
         let descriptor = rawDescriptor;
+        if (this.binding.museRuntime && rawDescriptor.operationId === "get_task_history") {
+          descriptor = { ...descriptor, inputSchema: { ...descriptor.inputSchema, properties: {
+            ...descriptor.inputSchema.properties,
+            commentIds: { type: "array", items: { type: "string", format: "uuid" }, minItems: 1,
+              maxItems: MUSE_HISTORY_BATCH_LIMIT, uniqueItems: true,
+              description: "Read these exact active-task correction IDs from the mailbox in one call. Returns their current revisions." },
+          } } };
+        }
         if (rawDescriptor.operationId === "request_human_input") {
           descriptor = withInteractiveDecisionViewRequestHumanInput(rawDescriptor, true);
           descriptor = { ...descriptor, description: `${descriptor.description} ${REQUEST_WORDING}` };
@@ -1574,7 +1584,14 @@ export class AndrecompRunnerToolAuthority {
         return result;
       }
       case "get_task_history": {
-        const limit = boundedLimit(input.limit);
+        let commentIds: string[] | undefined;
+        if (this.binding.museRuntime && input.commentIds !== undefined) {
+          if (!Array.isArray(input.commentIds) || !input.commentIds.length || input.commentIds.length > MUSE_HISTORY_BATCH_LIMIT) {
+            throw unprocessable("Provide a bounded list of active-task comment UUIDs.");
+          }
+          commentIds = [...new Set(input.commentIds.map(requiredUuid))];
+        }
+        const limit = commentIds?.length ?? boundedLimit(input.limit, 50, this.binding.museRuntime ? 200 : 100);
         const comments = await this.db.select({
           id: issueComments.id,
           body: issueComments.body,
@@ -1591,6 +1608,7 @@ export class AndrecompRunnerToolAuthority {
             eq(issueComments.companyId, this.binding.companyId),
             eq(issueComments.issueId, this.binding.issueId),
             isNull(issueComments.deletedAt),
+            commentIds ? inArray(issueComments.id, commentIds) : undefined,
           ))
           .orderBy(desc(issueComments.createdAt))
           .limit(limit);
@@ -1606,7 +1624,7 @@ export class AndrecompRunnerToolAuthority {
         // recent comments retain full blocks and older comments report truncation
         // before reversing into chronological order.
         const historyBlocksBudget = createSchemaBlocksResponseBudget();
-        const includeCommentRevision = this.binding.dotRuntime && context.actor.adapterConfig.provider === "grok_bot";
+        const includeCommentRevision = this.binding.museRuntime || this.binding.dotRuntime && context.actor.adapterConfig.provider === "grok_bot";
         const projectedNewestFirst = comments.map(({ updatedAt, ...comment }) => {
           const projectedBlocks = projectBoundedSchemaBlocks(comment.schemaBlocks, {
             responseBudget: historyBlocksBudget,
@@ -1628,6 +1646,7 @@ export class AndrecompRunnerToolAuthority {
         const limit = boundedLimit(input.limit, 50, 200);
         const cursor = input.cursor === undefined ? null : requiredUuid(input.cursor).toLowerCase();
         const query = typeof input.query === "string" ? input.query.toLowerCase() : "";
+        const words = searchWords(query);
         const baseReadCondition = await issueReadSqlCondition(this.db, this.#privacyActor(context.run));
         const resolvedSearch = await resolveRunnerTaskSearchFilters(
           this.db,
@@ -1661,8 +1680,10 @@ export class AndrecompRunnerToolAuthority {
           const rows: NativeSearchTask[] = await service.listNativeSearchBatch(this.binding.companyId, {
             ...resolvedSearch, statuses, afterId, query, limit: batchLimit,
           });
-          const matching = rows.filter(task =>
-            !query || `${task.identifier} ${task.title} ${task.description ?? ""}`.toLowerCase().includes(query));
+          const matching = rows.filter(task => {
+            const text = `${task.identifier} ${task.title} ${task.description ?? ""}`.toLowerCase();
+            return words.every(word => text.includes(word));
+          });
           const readable = this.binding.museRuntime
             ? await this.#readableMuseTaskIds(context.run, matching.map(task => task.id))
             : null;

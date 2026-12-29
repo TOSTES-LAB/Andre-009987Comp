@@ -10,6 +10,7 @@ All environment variables that Andrecomp uses for server configuration.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `3100` | Server port |
+| `ANDRECOMP_HTTP_LISTENERS` | `8` on Linux | Listening sockets that share the server port, from 1 to 64. Node accepts one connection per socket and event loop turn, so more sockets shorten the wait when many connections arrive at a busy server. `1` uses one plain socket. Other platforms always use one. |
 | `ANDRECOMP_BIND` | `loopback` | Reachability preset: `loopback`, `lan`, `tailnet`, or `custom` |
 | `ANDRECOMP_BIND_HOST` | (unset) | Required when `ANDRECOMP_BIND=custom` |
 | `HOST` | `127.0.0.1` | Legacy host override; prefer `ANDRECOMP_BIND` for new setups |
