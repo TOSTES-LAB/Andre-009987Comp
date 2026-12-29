@@ -2378,7 +2378,7 @@ export function DesignGuide() {
       </Section>
 
       <Section title="Cloud sign-in unavailable">
-        <CloudSignIn cloud={{ managed: true, managedBy: "andrecomp-cloud", cloudBaseUrl: null, stackSlug: null }} returnTo="/" />
+        <CloudSignIn auth={{ externalSignInUrl: null, externalSignOutUrl: null, providerLabel: "Andrecomp Cloud" }} returnTo="/" />
       </Section>
 
       <Section title="Saved provider API keys">

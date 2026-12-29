@@ -32,6 +32,20 @@ for (const cloudOrigin of ["https://cloud.example.test", "https://cloud-staging.
       expect(healthResponse.ok()).toBe(true);
       const cloudHealth = {
         ...await healthResponse.json(), status: "ok", deploymentMode: "authenticated", bootstrapStatus: "ready",
+        auth: {
+          externalSignInUrl: `${cloudOrigin}/v1/stacks/test-workspace/entry-redirect`,
+          externalSignOutUrl: "/cloud/logout",
+          providerLabel: "Andrecomp Cloud",
+        },
+        features: {
+          companyCreation: { mode: "external", externalUrl: `${cloudOrigin}/stacks/new` },
+          organizationPortfolioUrl: `${cloudOrigin}/orgs?manage=1`,
+          companyRenameRenumbersPrefix: true,
+          managedByLabel: "Andrecomp Cloud",
+          managedRuntime: true,
+          managedOAuthBroker: true,
+          trialInferenceAvailable: true,
+        },
         cloud: { managed: true, managedBy: "andrecomp-cloud", cloudBaseUrl: cloudOrigin, stackSlug: "test-workspace" },
       };
       await page.route("**/api/health", (route) => route.fulfill({ json: cloudHealth }));

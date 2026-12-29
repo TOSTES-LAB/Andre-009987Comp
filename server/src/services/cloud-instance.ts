@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { resolveSafeHttpUrl, type HostHealthContracts } from "./host-health-config.js";
 
 export type CloudInstanceEnv = Record<string, string | undefined>;
 
@@ -142,4 +143,48 @@ export function cloudTenantPrimaryCompanyId(stackId: string): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = bytes.subarray(0, 16).toString("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * @deprecated Compatibility fallback for Andrecomp Cloud deployments that have
+ * not yet supplied explicit `ANDRECOMP_HOST_HEALTH_CONFIG`. Explicit generic
+ * host config in `ANDRECOMP_HOST_HEALTH_CONFIG` always takes precedence over
+ * these derived values.
+ */
+export function deriveLegacyCloudHostHealthContracts(context: CloudStackContext): HostHealthContracts {
+  const externalSignInUrl = context.stackSlug
+    ? resolveSafeHttpUrl(
+        context.cloudOrigin,
+        `/v1/stacks/${encodeURIComponent(context.stackSlug)}/entry-redirect`,
+      )
+    : null;
+  const createStackUrl = resolveSafeHttpUrl(context.cloudOrigin, "/stacks/new");
+  const organizationPortfolioUrl = resolveSafeHttpUrl(context.cloudOrigin, "/orgs?manage=1");
+
+  return {
+    auth: {
+      externalSignInUrl,
+      externalSignOutUrl: "/cloud/logout",
+      providerLabel: "Andrecomp Cloud",
+    },
+    features: {
+      companyCreation: createStackUrl
+        ? { mode: "external", externalUrl: createStackUrl }
+        : {
+            mode: "unavailable",
+            externalUrl: null,
+            unavailableMessage:
+              "Organizations are created in Andrecomp Cloud. This instance can't reach it right now — try again from your Cloud portfolio.",
+          },
+      organizationPortfolioUrl,
+      companyRenameRenumbersPrefix: true,
+      managedByLabel: "Andrecomp Cloud",
+      managedRuntime: true,
+      managedOAuthBroker: true,
+      trialInferenceAvailable: true,
+    },
+    connectorPolicy: {
+      yieldCustomerOAuthToAggregators: true,
+    },
+  };
 }

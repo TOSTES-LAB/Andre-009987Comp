@@ -424,8 +424,6 @@ export function createCloudTrialPluginProxyHelper(
         OPENROUTER_API_KEY: "",
         ANDRECOMP_AI_PROXY_BASE_URL: proxyUrl,
         ANDRECOMP_AI_PROXY_TOKEN: token,
-        ANDRECOMP_OPENROUTER_PROXY_URL: proxyUrl,
-        ANDRECOMP_OPENROUTER_PROXY_TOKEN: token,
       },
       secretValues: [token, creds.apiKey],
       defaultModel,
