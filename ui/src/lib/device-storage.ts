@@ -18,7 +18,7 @@ export const DEVICE_STORAGE_KEYS = {
   legacyUi: "andrecomp.legacy-ui",
   experimentalDecChatLayout: "andrecomp.experimental-dec-chat-layout",
   experimentalMinichat: "andrecomp.experimental-minichat",
-  experimentalPinnedAgentGrid: "andrecomp.experimental-pinned-agent-grid",
+  experimentalProjectBasedChats: "andrecomp.experimental-project-based-chats",
   theme: "andrecomp.theme",
   analyticsConsent: "andrecomp.analyticsConsent",
   // This browser's sign-in to a local board as the operator of this computer.

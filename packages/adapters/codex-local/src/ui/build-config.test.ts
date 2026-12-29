@@ -184,6 +184,14 @@ describe("buildCodexLocalConfig", () => {
 });
 
 describe("buildAndrecompRunnerConfig", () => {
+  it("keeps the Duet binding without carrying model, workspace or attachment permissions across", () => {
+    const config = buildAndrecompRunnerConfig(makeValues({ adapterType: "andrecomp_runner", adapterSchemaValues: {
+      provider: "claude_duet", externalBindingId: "duet-binding", allowUnmeteredProvider: true,
+      dotWorkspaceAccess: true, dotAttachmentAccess: true, model: "unused",
+    } }));
+    expect(config).toEqual({ provider: "claude_duet", externalBindingId: "duet-binding",
+      allowUnmeteredProvider: true, lifecycleMode: "per_turn" });
+  });
   it.each(["codex", "claude"])("preserves, overrides and explicitly clears saved %s reasoning effort", harness => {
     const profile = harness === "codex" ? { provider: "codex" } : { provider: "acpx", acpxAgent: "claude" };
     const values = makeValues({ adapterSchemaValues: { ...profile, modelReasoningEffort: "high", reasoningEffort: "low", effort: "low" } });

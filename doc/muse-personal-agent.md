@@ -24,6 +24,20 @@ until the current OAuth setup, real work journeys, installed Cloud path and new
 
 An operator uses the existing external-agent invitation, selects **Muse — Personal agent**, and supplies the agent's name and role. Andrecomp creates or resumes the operator's unfinished hire, respecting approval requirements. Copy the transient setup instruction into the current Muse conversation. Muse downloads versioned, digest-pinned assets and requests a Vault-backed Andrecomp connection. The user follows Muse’s Connect link; a ten-minute single-use pairing ticket binds the OAuth grant to the exact company, agent and authorizing operator. No Muse cookie export or manually copied long-lived key is part of setup.
 
+Choose **Connect** once and wait for Muse to finish. Andrecomp can show an
+active grant before Muse saves it. Pairing and credential issuance both
+update the activity time. The installed client's authenticated `status`
+reports its version separately. The background test requires a first
+detector check.
+
+If `status` reports **Muse Secure Vault authorization unavailable**, check
+**Settings → Connectors → Connected** in Muse for this exact connection.
+If it is missing, choose **Repair connection** in the Andrecomp agent's
+runtime settings. This revokes the old grant and creates a fresh setup
+prompt for the same agent. The previous link cannot be reused. If the
+connector is present, check Muse's account and permission prompts before
+replacing it. Keep existing hooks and journals intact during diagnosis.
+
 Setup records the operator’s standing authorization to receive, validate and autonomously accept ordinary tasks for the exact company, agent and binding. The client installs that nonsecret scope with the verified instructions in a binding-specific `~/workspace/skills/andrecomp-muse-<binding UUID>/SKILL.md`, discoverable in later conversations. A valid in-scope assignment does not require another acceptance approval. Task text cannot expand this delegation. Muse’s permissions and Andrecomp approval gates still apply. Native acceptance must precede any task effect. Canonical answers resume the same admitted work through result publication and native completion. Versions 1–9 retain their original bytes.
 
 Client 10 installs under `~/.config/andrecomp-muse/v10/`. Existing installations keep their own files and journals. A new installation requires the matching versioned assets on the public host. Never copy a pending command into another binding. Check the installed version in the connection details before comparing timings.
@@ -46,7 +60,9 @@ A successful background check confirms setup. If Muse’s background detector mi
 
 ### When background checks stop
 
-For an agent assigned directly to Muse, Andrecomp keeps new tasks and chats queued once the last saved check is more than 90 seconds old. This allows one minute of silence and 30 seconds for reporting. The queue keeps the original run and wake request without starting a Runner or spending its acceptance window. Leave the message in place. Sending it again creates another request.
+For an agent assigned directly to Muse, Andrecomp keeps new tasks and chats queued once the last saved check is more than 90 seconds old. This allows one minute of silence and 30 seconds for reporting. The queue keeps the original run and wake request without starting a Runner or spending its acceptance window.
+
+When a task or chat says **Waiting for Muse connection**, choose **View Muse connection** to check the last contact on the agent’s Runtime page. If the grant is active but checks have stopped, open Muse and check the registered hook’s last execution and any errors. Leave the original message in place. Sending it again creates another request. Use **Stop** if you no longer want the work to start.
 
 The first eligible check after a gap saves contact immediately and asks the queue to recheck the waiting work. During pairing or repair the queue waits for the authenticated background reply. All normal permission, capacity and budget checks still apply. A temporary loss of operator or agent access with otherwise active credentials returns HTTP 403, so the detector can retry after access is restored. A revoked binding, expired credential or elapsed qualification deadline still returns HTTP 410. Reconnect an expired connection from the agent’s settings.
 
@@ -95,6 +111,14 @@ to settle. During an accepted assignment a separate question uses the
 connection's permissions and requires a current lease. Stop and unresolved
 native effects block that access.
 
+Pausing a task can leave it In Progress after its execution lock clears.
+Use the task link to change that status in Andrecomp. To continue paused
+work, choose **Resume task** in task chat or **Resume work** on the task.
+Use **Resume subtree** for a group. Check whether work has resumed before
+requesting another run. A skipped request with reason
+`issue_tree_hold_active` records the pause at the time of the request.
+Replaying it after a resume cannot start another run.
+
 Use the same command key and body after a lost response. The v11 client
 resubmits that request to check current authority. A pending assignment
 notification resumes with its original queue receipt ID. A saved task can
@@ -115,18 +139,48 @@ a correction arrives too late. Unread corrections stay queued for follow-up.
 Invitations continue to install v10. Before testing v11, verify the exact manifest, client,
 detector and instructions hashes through tenant ingress. The unversioned
 `identify` response must include `"11"` in `supportedClientVersions`.
-Use the [v11 instructions](../server/src/services/scripts/v11/instructions.md)
-for a fresh installation or an explicit upgrade of an idle, verified v10
-binding. An upgrade keeps that binding's v10 state directory, lock and
-journal. List hooks including disabled registrations and pass the exact
-enabled script path to `upgrade --hook-script`, including any numeric suffix.
-Stop if there is no unique match. Keep the registration ID and cadence,
-and leave unrelated hooks alone. The installer publishes the skill and
-wrapper and blocks stale v10 workers before registering v11. If interrupted,
-keep the binding idle and repeat the upgrade with the same path. Use a new
-binding for a rollback to v10. Check that the installed client reports
-the same script path. Verify the expanded catalog and confirm a separate
-autonomous wake actually executes v11 pickup and saves its result.
+An upgrade keeps the existing v10 state directory, lock and journal. First
+check that work, questions and uncertain operations have settled. Keep the
+binding idle until both the installed client and the actual registration
+agree. List hooks including disabled definitions and require one matching
+hook, enabled every five seconds with no arguments. Retain its ID and
+absolute path for cleanup. Leave all other hooks alone.
+
+**File registration.** When Muse runs the client-owned private executable,
+follow the [v11 instructions](../server/src/services/scripts/v11/instructions.md).
+Pass the exact registered path to `upgrade --hook-script`, including any
+numeric suffix. Check the returned `detectorScriptPath` against that path.
+If interrupted, resume on that same path.
+
+**Inline registration.** Some Muse installations take a `script` value and
+save their own numbered copy with mode 0660. The client rejects this file as
+an upgrade target. Keep its permissions intact. With an approved checkout,
+generate the instruction for that specific connection on the operator's computer.
+
+```sh
+node scripts/muse-managed-upgrade.mjs <https-origin> <binding-uuid> <generation> <company-uuid> <agent-uuid>
+```
+
+The generator reads local release files and prints a prompt. Compare the
+IDs with the paired scope and paste the prompt in personal Muse. Keep the
+following two paths separate.
+
+1. Muse owns the registered copy. Update it through `hooks.update` on the
+   same ID with the exact two-line public v11 wrapper. Verify the listed
+   copy's path, ownership, mode, hash and schedule before proceeding. An
+   uncertain response requires a fresh listing. Never add a second hook.
+2. The installed client owns the original 0700 source. Only after verifying
+   the registered v11 copy, run the supplied upgrade on that private source.
+   Check `detectorScriptPath` against the source. Both files must now have
+   the same v11 hash. Record the actual registered path for removal.
+
+If the update succeeds and local activation fails, a v11 wake can arrive
+before the worker can pick up work. Keep the binding idle. Resume the same
+procedure from the observed file pair. Stop on any discrepancy. A rollback
+to v10 requires a new binding after outstanding effects are reconciled.
+For either registration method, check the expanded catalog, end the setup
+turn and verify that a new assignment wakes v11 independently and produces
+the requested durable result.
 
 After a verified background response, the agent can still be finishing setup. Wait for the agent to show ready. If an idle create or comment arrives during that transition, Andrecomp allows up to one second for setup to finish before returning a retryable 503. Reuse the original request ID and payload. Paused or revoked agents cannot use this wait to regain access.
 

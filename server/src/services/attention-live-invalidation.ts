@@ -31,7 +31,7 @@ export function shouldInvalidateAttentionSummaryForLiveEvent(
 
 const BOUNDED_RETRY_EXHAUSTED_PREFIX = "Bounded retry exhausted";
 
-function isPlainHeartbeatRunEventRow(candidate: unknown): candidate is Record<string, unknown> {
+function isPlainRow(candidate: unknown): candidate is Record<string, unknown> {
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
   const proto = Object.getPrototypeOf(candidate);
   return proto === Object.prototype || proto === null;
@@ -42,7 +42,7 @@ export function shouldInvalidateAttentionSummaryForHeartbeatRunEventInsert(paylo
   const rows = Array.isArray(payload) ? payload : [payload];
   if (rows.length === 0) return false;
   for (const row of rows) {
-    if (!isPlainHeartbeatRunEventRow(row)) return true;
+    if (!isPlainRow(row)) return true;
     const eventType = row.eventType;
     if (typeof eventType !== "string" || eventType.length === 0) return true;
     if (eventType !== "lifecycle") continue;
@@ -53,4 +53,82 @@ export function shouldInvalidateAttentionSummaryForHeartbeatRunEventInsert(paylo
     }
   }
   return false;
+}
+
+const ATTENTION_NEUTRAL_HEARTBEAT_RUN_COLUMNS: ReadonlySet<string> = new Set([
+  "nextEventSeq",
+  "nativeSourceCursors",
+  "lastOutputAt",
+  "lastOutputSeq",
+  "lastOutputStream",
+  "lastOutputBytes",
+  "logBytes",
+  "lastUsefulActionAt",
+  "usageJson",
+  "costAccountingPending",
+  "costAccountedAt",
+  "accountingProjectionVersion",
+  "accountingLastAttemptAt",
+  "accountingLastError",
+  "accountingAttemptCount",
+  "logStore",
+  "logRef",
+  "logSha256",
+  "logCompressed",
+  "controllerBootId",
+  "controllerLeaseExpiresAt",
+  "controllerProcess",
+  "executionControlDeadlineAt",
+  "processPid",
+  "processGroupId",
+  "processStartedAt",
+  "processHostHash",
+  "legacyProcessSettlement",
+  "runnerProfileJson",
+  "nativePhase",
+  "nativePhaseUpdatedAt",
+]);
+
+const ATTENTION_NEUTRAL_AGENT_COLUMNS: ReadonlySet<string> = new Set(["lifecycleOperation", "lifecycleError"]);
+
+function changesColumnOutside(set: unknown, neutralColumns: ReadonlySet<string>): boolean {
+  if (!isPlainRow(set)) return true;
+  const columns = Object.keys(set).filter((column) => column !== "updatedAt" && set[column] !== undefined);
+  return columns.length === 0 || columns.some((column) => !neutralColumns.has(column));
+}
+
+export function shouldInvalidateAttentionSummaryForHeartbeatRunUpdate(set: unknown): boolean {
+  return changesColumnOutside(set, ATTENTION_NEUTRAL_HEARTBEAT_RUN_COLUMNS);
+}
+
+export function shouldInvalidateAttentionSummaryForAgentUpdate(set: unknown): boolean {
+  return changesColumnOutside(set, ATTENTION_NEUTRAL_AGENT_COLUMNS);
+}
+
+const CLEAR_CAUSE_NAME = /^[A-Za-z0-9_.-]{1,60}$/;
+const MAX_CLEAR_CAUSE_COLUMNS = 4;
+
+function causeName(candidate: unknown): string {
+  return typeof candidate === "string" && CLEAR_CAUSE_NAME.test(candidate) ? candidate : "unknown";
+}
+
+export function attentionSummaryClearCauseForMutation(tableName: unknown, method: string, set?: unknown): string {
+  const cause = `${causeName(tableName)}.${method}`;
+  if (method !== "update" || !isPlainRow(set)) return cause;
+  const columns = Object.keys(set).filter((column) => column !== "updatedAt" && set[column] !== undefined).map(causeName);
+  const shown = columns.slice(0, MAX_CLEAR_CAUSE_COLUMNS).join("+");
+  return `${cause}(${shown}${columns.length > MAX_CLEAR_CAUSE_COLUMNS ? "+more" : ""})`;
+}
+
+export function attentionSummaryClearCauseForLiveEvent(event: { type?: unknown; payload?: unknown } | null | undefined): string {
+  const type = causeName(event?.type);
+  const action = isPlainRow(event?.payload) ? event.payload.action : undefined;
+  return action === undefined ? `event.${type}` : `event.${type}(${causeName(action)})`;
+}
+
+export function mutationChangedNoRows(result: unknown, returnsRows: boolean): boolean {
+  if (!result || typeof result !== "object") return false;
+  const count = (result as { count?: unknown }).count;
+  if (typeof count === "number") return count === 0;
+  return returnsRows && Array.isArray(result) && result.length === 0;
 }

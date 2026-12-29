@@ -328,6 +328,13 @@ describe("Andrecomp Runner Codex configuration", () => {
     expect(html).not.toContain('aria-label="Harness"');
     expect(html).toContain("Save the Grok Bot agent before connecting it.");
   });
+  it("offers a Claude Duet connection without local workspace or model controls", async () => {
+    const html = await renderRunner({ provider: "claude_duet" });
+    expect(html).toContain("Claude Duet connection");
+    for (const field of ['aria-label="Harness"', "Runner lifecycle", "Workspace files and commands", "Working directory", 'aria-label="Model"']) {
+      expect(html).not.toContain(field);
+    }
+  });
   it.each([
     [undefined, "Full auto (approve all)"],
     ["approve-andrecomp", "Automatic Andrecomp actions"],

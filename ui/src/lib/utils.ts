@@ -217,9 +217,9 @@ export function visibleRunTokenTotal(usage: Record<string, unknown> | null | und
   return input + output + (inputExcludesCached ? cached : 0);
 }
 
-/** Muse exposes Andrecomp bridge events, not raw private provider traffic. */
+/** Personal agents that report only Andrecomp events have no provider traffic to trace. */
 export function supportsRawProviderTrace(adapterType: string, adapterConfig: Record<string, unknown> | null | undefined): boolean {
-  return adapterType !== "andrecomp_runner" || adapterConfig?.provider !== "muse";
+  return adapterType !== "andrecomp_runner" || (adapterConfig?.provider !== "muse" && adapterConfig?.provider !== "claude_duet");
 }
 
 /** Persisted accounting facts belong to this run, even after its agent changes provider. */

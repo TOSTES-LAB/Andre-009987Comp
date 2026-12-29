@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { beforeAll, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
 import { agents, approvals, heartbeatRunEvents, heartbeatRuns, type createDb } from "@andrecomp/db";
 import { attentionService, invalidateAttentionSummaryCache } from "../services/attention.js";
 import { createAttentionReadTiming } from "../services/attention-read-timing.js";
@@ -128,6 +130,25 @@ describeAttentionEmbeddedPostgres("attentionService summary SWR lifecycle", () =
       },
     ]);
 
+    await db.transaction((tx) => tx
+      .update(heartbeatRuns)
+      .set({ nextEventSeq: sql`${heartbeatRuns.nextEventSeq} + 1`, updatedAt: new Date(currentNow) })
+      .where(eq(heartbeatRuns.id, run!.id)));
+    await db
+      .update(agents)
+      .set({ lifecycleOperation: sql`${agents.lifecycleOperation}`, updatedAt: new Date(currentNow) })
+      .where(eq(agents.id, agent!.id));
+    await db.update(agents).set({ status: "paused" }).where(eq(agents.id, randomUUID()));
+    await db
+      .update(agents)
+      .set({ status: "paused" })
+      .where(eq(agents.id, sql.placeholder("id")))
+      .prepare("attention_summary_empty_write")
+      .execute({ id: randomUUID() });
+    await db.transaction(async (tx) => {
+      await tx.update(heartbeatRuns).set({ status: "failed" }).where(eq(heartbeatRuns.id, randomUUID())).returning();
+    });
+
     currentNow += 500;
     const warmTiming = createAttentionReadTiming();
     await svc.summary(companyId, { userId, timing: warmTiming });
@@ -146,5 +167,13 @@ describeAttentionEmbeddedPostgres("attentionService summary SWR lifecycle", () =
     const invalidatedTiming = createAttentionReadTiming();
     await svc.summary(companyId, { userId, timing: invalidatedTiming });
     expect(invalidatedTiming.header()).toContain("attention_sources;");
+
+    await db.update(heartbeatRuns).set({ status: "failed" }).where(eq(heartbeatRuns.id, run!.id));
+    currentNow += 100;
+    const settledTiming = createAttentionReadTiming();
+    await svc.summary(companyId, { userId, timing: settledTiming });
+    expect(settledTiming.header()).toContain('attention_cleared;desc="');
+    expect(settledTiming.header()).toContain("heartbeat_runs.update(status):all=1");
+    expect(settledTiming.header()).toContain("attention_sources;");
   });
 });

@@ -4732,7 +4732,7 @@ export function normalizeAndrecompRunnerAdapterConfig(
     rest.enableAndrecompMcp = rest.foundryProtocol !== "a2a";
     return normalizeAndrecompOperationalSkillPreference(adapterType, { lifecycleMode: "per_turn", ...rest });
   }
-  if (config.provider === "openai_dot" || config.provider === "muse" || config.provider === "cursor_cloud") {
+  if (config.provider === "openai_dot" || config.provider === "claude_duet" || config.provider === "muse" || config.provider === "cursor_cloud") {
     return normalizeAndrecompOperationalSkillPreference(adapterType, { lifecycleMode: "per_turn", ...config });
   }
   const next: Record<string, unknown> = {

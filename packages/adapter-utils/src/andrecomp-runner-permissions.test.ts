@@ -79,6 +79,7 @@ describe("Andrecomp Runner permission defaults", () => {
     expect(isAndrecompRunnerProvider("codex")).toBe(true);
     expect(isAndrecompRunnerProvider("opencode")).toBe(true);
     expect(isAndrecompRunnerProvider("claude_managed")).toBe(true);
+    expect(isAndrecompRunnerProvider("claude_duet")).toBe(true);
     expect(isAndrecompRunnerProvider("aws_agentcore")).toBe(true);
     expect(isAndrecompRunnerProvider("acpx")).toBe(true);
     expect(isAndrecompRunnerProvider("toString")).toBe(false);
@@ -86,6 +87,7 @@ describe("Andrecomp Runner permission defaults", () => {
   });
 
   it("keeps managed provider permissions under the qualified profile", () => {
+    expect(resolveAndrecompRunnerPermissionMode("claude_duet", "approve-all")).toBe("provider-managed");
     expect(resolveAndrecompRunnerPermissionMode("cursor_cloud", "never")).toBe("provider-managed");
     expect(resolveAndrecompRunnerPermissionMode("claude_managed", "never"))
       .toBe("provider-managed");

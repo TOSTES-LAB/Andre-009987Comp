@@ -1,6 +1,14 @@
 import { resolveGrokDisableWebSearch } from "../../vendor/andrecomp-runner/index.js";
 import { agentHarnessType, normalizeClaudeRunnerOptions } from "@andrecomp/shared";
 import {
+  optionalString,
+  AndrecompRunnerProviderProfileError,
+  validateAndrecompRunnerDotConfig,
+  validateAndrecompRunnerDuetConfig,
+  validateAndrecompRunnerGrokConfig,
+  validateAndrecompRunnerMuseConfig,
+} from "./provider-profile-validation.js";
+import {
   buildAzureFoundryNativeProviderInput,
   parseAzureFoundryProviderProfile,
   type AzureFoundryRunnerNativeProviderInput,
@@ -62,6 +70,7 @@ type AdmittedAndrecompRunnerAcpxAgent = QualifiedAndrecompRunnerAcpxAgent | Acpx
 export type AndrecompRunnerProviderProfile =
   | { provider: "cursor_cloud"; backend: "cursor_cloud_api"; model: string }
   | { provider: "muse"; backend: "muse_external"; model: null; museBindingId: string }
+  | { provider: "claude_duet"; backend: "claude_duet_mcp"; model: null; externalBindingId: string }
   | { provider: "grok_bot"; backend: "grok_bot_mcp"; model: null; externalBindingId: string }
   | { provider: "openai_dot"; backend: "openai_dot_mcp"; model: null; dotBindingId: string }
   | {
@@ -99,6 +108,7 @@ export type AndrecompRunnerProviderProfile =
 export type AndrecompRunnerNativeProviderInput =
   | { provider: "cursor_cloud"; model: string; cursorCloud: NativeCursorCloudConfig }
   | { provider: "muse"; model: null; museBinding: import("../../vendor/andrecomp-runner/index.js").MuseBindingSnapshot }
+  | { provider: "claude_duet"; model: null; dotBinding: import("../../vendor/andrecomp-runner/index.js").DotBindingSnapshot }
   | { provider: "grok_bot"; model: null; dotBinding: import("../../vendor/andrecomp-runner/index.js").DotBindingSnapshot }
   | { provider: "openai_dot"; model: null; dotBinding: import("../../vendor/andrecomp-runner/index.js").DotBindingSnapshot }
   | {
@@ -168,27 +178,18 @@ export type AndrecompRunnerNativeProviderInput =
       grokDisableWebSearch?: boolean;
     };
 
-export class AndrecompRunnerProviderProfileError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly detailReason?: string,
-  ) {
-    super(message);
-    this.name = "AndrecompRunnerProviderProfileError";
-  }
-}
+export {
+  AndrecompRunnerProviderProfileError,
+  validateAndrecompRunnerDotConfig,
+  validateAndrecompRunnerDuetConfig,
+  validateAndrecompRunnerGrokConfig,
+  validateAndrecompRunnerMuseConfig,
+};
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {};
-}
-
-function optionalString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : null;
 }
 
 export function resolveAndrecompRunnerCursorCloudConfig(config: Record<string, unknown>): NativeCursorCloudConfig {
@@ -222,46 +223,6 @@ export function resolveAndrecompRunnerCursorCloudConfig(config: Record<string, u
   } catch {
     throw new AndrecompRunnerProviderProfileError("andrecomp_runner_cursor_cloud_config_invalid", "Cursor Cloud requires an HTTPS repository or named Cursor cloud environment, cloud-hosted execution, and supported settings. Its timeout must be between 1 second and 1 hour.");
   }
-}
-
-/** Configuration can be saved before pairing; task admission requires a binding. */
-export function validateAndrecompRunnerDotConfig(config: Record<string, unknown>, requireBinding = true): string | null {
-  const bindingId = optionalString(config.dotBindingId);
-  const invalidSettings =
-    Boolean(bindingId && !/^[0-9a-f-]{36}$/i.test(bindingId))
-    || config.allowUnmeteredProvider !== true
-    || Boolean(config.lifecycleMode && config.lifecycleMode !== "per_turn")
-    || Boolean(optionalString(config.model));
-  if (invalidSettings || (requireBinding && !bindingId)) {
-    throw new AndrecompRunnerProviderProfileError(
-      "andrecomp_runner_dot_config_invalid",
-      "Dot requires per-turn lifecycle and explicit externally billed, unmetered-provider acknowledgement. Pair a binding before assigning work.",
-      invalidSettings ? "dot_config_invalid" : "dot_pairing_required",
-    );
-  }
-  return bindingId;
-}
-
-/** Closed personal runtime configuration; model and workspace grants are excluded. */
-export function validateAndrecompRunnerMuseConfig(config: Record<string, unknown>, requireBinding = true): string | null {
-  const bindingId = optionalString(config.museBindingId);
-  if ((requireBinding && !bindingId) || (bindingId && !/^[0-9a-f-]{36}$/i.test(bindingId))
-      || config.allowUnmeteredProvider !== true || (config.lifecycleMode && config.lifecycleMode !== "per_turn")
-      || optionalString(config.model) || config.dotWorkspaceAccess === true || config.dotAttachmentAccess === true) {
-    throw new AndrecompRunnerProviderProfileError("andrecomp_runner_muse_config_invalid", "Muse requires a paired personal-agent binding, per-turn lifecycle and unavailable-usage acknowledgement.");
-  }
-  return bindingId;
-}
-
-export function validateAndrecompRunnerGrokConfig(config: Record<string, unknown>, requireBinding = true): string | null {
-  const bindingId = optionalString(config.externalBindingId);
-  if ((requireBinding && !bindingId) || (bindingId && !/^[0-9a-f-]{36}$/i.test(bindingId))
-      || config.allowUnmeteredProvider !== true || (config.lifecycleMode && config.lifecycleMode !== "per_turn")
-      || optionalString(config.model) || config.dotWorkspaceAccess === true || config.dotAttachmentAccess === true
-      || optionalString(config.cwd) || optionalString(config.command)) {
-    throw new AndrecompRunnerProviderProfileError("andrecomp_runner_grok_config_invalid", "Grok Bot requires a bound per-turn work session and an explicit acknowledgement of unreported provider spending. Andrecomp workspace, shell and third-party app tools are unavailable.");
-  }
-  return bindingId;
 }
 
 /** A task may change a Runner model (and supported effort), but not provider identity. */
@@ -505,6 +466,9 @@ export function resolveAndrecompRunnerProviderProfile(
   if (candidate === "muse") {
     const bindingId = validateAndrecompRunnerMuseConfig(config)!;
     return { provider: "muse", backend: "muse_external", model: null, museBindingId: bindingId };
+  }
+  if (candidate === "claude_duet") {
+    return { provider: "claude_duet", backend: "claude_duet_mcp", model: null, externalBindingId: validateAndrecompRunnerDuetConfig(config)! };
   }
   if (candidate === "grok_bot") {
     return { provider: "grok_bot", backend: "grok_bot_mcp", model: null, externalBindingId: validateAndrecompRunnerGrokConfig(config)! };
@@ -797,6 +761,12 @@ export function resolveAndrecompRunnerNativeProviderInput(input: {
   if (profile.provider === "muse") {
     if (!input.museBinding || input.museBinding.bindingId !== profile.museBindingId) throw new AndrecompRunnerProviderProfileError("andrecomp_runner_muse_binding_unavailable", "Muse binding must be resolved by the server after normal admission.");
     return { provider: "muse", model: null, museBinding: input.museBinding };
+  }
+  if (profile.provider === "claude_duet") {
+    if (!input.dotBinding || input.dotBinding.bindingId !== profile.externalBindingId) {
+      throw new AndrecompRunnerProviderProfileError("andrecomp_runner_duet_binding_unavailable", "The Claude Duet binding must be resolved by the server after normal admission.");
+    }
+    return { provider: "claude_duet", model: null, dotBinding: input.dotBinding };
   }
   if (profile.provider === "grok_bot") {
     if (!input.dotBinding || input.dotBinding.bindingId !== profile.externalBindingId) throw new AndrecompRunnerProviderProfileError("andrecomp_runner_grok_binding_unavailable", "The Grok binding must be resolved by the server after normal admission.");
