@@ -7,7 +7,9 @@ import {
   buildNativeModelEnvelope,
   NATIVE_EXECUTION_INPUT_SCHEMA_V6,
   NATIVE_MODEL_ENVELOPE_SCHEMA,
+  ANDRECOMP_EXECUTION_PROMPT,
   parseNativeExecutionInput,
+  type NativeRuntimeContextSnapshot,
 } from "../../vendor/andrecomp-runner/index.js";
 import { McpOAuthError } from "../../services/public-mcp/oauth.js";
 import { directChatReplyReportSchema } from "./direct-chat-reply.js";
@@ -147,6 +149,26 @@ export function expandGrokShortReply(
   });
 }
 
+const GROK_SEPARATE_FINISH =
+  "Accept the assignment before calling tools. Invoke andrecomp_finish or andrecomp_block, then submit the same structured result with andrecomp_grok_finish. Keep request IDs stable across retries.";
+
+function compactGrokInstructions(instructions: unknown, context: NativeRuntimeContextSnapshot) {
+  if (typeof instructions !== "string" || context.prompt.revision !== "andrecomp-execution.v10" ||
+    context.prompt.text !== ANDRECOMP_EXECUTION_PROMPT) return undefined;
+  const prefix = context.prompt.text + "\n\n";
+  const skills = context.skills.map(skill => skill.runtimeName).join(", ") || "none";
+  const suffix = "\n\n" + GROK_SEPARATE_FINISH;
+  if (!instructions.startsWith(prefix) || !instructions.endsWith(`\n\nAssigned Andrecomp skills: ${skills}.${suffix}`)) {
+    return undefined;
+  }
+  return [
+    "Follow the agent instructions and assigned skills. Never change your own permissions, approve your own actions or bypass a restriction.",
+    instructions.slice(prefix.length, -suffix.length),
+    "For a self-contained text answer, replyCall accepts, reports and finishes together. Follow completionInstructions. Do not also accept, post, report or finish separately. " +
+      "If a skill, tool, approval, handoff or other action is needed, accept with andrecomp_grok_accept and read the full assignment with andrecomp_grok_read before acting. Keep request IDs stable across retries.",
+  ].join("\n\n");
+}
+
 export function compactGrokChatOffer<T extends { operationId: string }>(input: {
   projection: Record<string, unknown>;
   context: Record<string, unknown> | null | undefined;
@@ -193,9 +215,11 @@ export function compactGrokChatOffer<T extends { operationId: string }>(input: {
   if (!preview) return undefined;
   const compactModel = buildNativeModelEnvelope({ ...execution, task: { ...execution.task, prompt } });
   compactModel.task.prompt = runnerHandoff + compactModel.task.prompt;
+  const instructions = compactGrokInstructions(projection.instructions, execution.runtimeContext);
 
   return {
     offerView: "compact_direct_chat" as const,
+    ...(instructions ? { instructions } : {}),
     text: JSON.stringify(compactModel),
     ...preview,
     completionInstructions: "For a text reply with no other actions, send replyCall (andrecomp_grok_accept_and_reply) to andrecomp_grok_tool. Set only arguments.summary to the exact answer. " +

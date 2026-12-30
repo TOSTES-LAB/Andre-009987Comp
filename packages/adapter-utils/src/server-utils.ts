@@ -6,7 +6,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, promises as fs, type Dirent } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CONNECTION_INTENT_AGENT_GUIDANCE } from "@andrecomp/shared";
+import {
+  CONNECTION_INTENT_AGENT_GUIDANCE,
+  isAwsAgentCoreRuntimeAgentConfig,
+} from "@andrecomp/shared";
 import { sanitizeRemoteExecutionEnv } from "./remote-execution-env.js";
 import {
   buildLocalProcessSandboxSpawnTarget,
@@ -4730,6 +4733,15 @@ export function normalizeAndrecompRunnerAdapterConfig(
       delete rest.codexPermissionMode;
     }
     rest.enableAndrecompMcp = rest.foundryProtocol !== "a2a";
+    return normalizeAndrecompOperationalSkillPreference(adapterType, { lifecycleMode: "per_turn", ...rest });
+  }
+  if (config.provider === "aws_agentcore" && isAwsAgentCoreRuntimeAgentConfig(config)) {
+    const rest = { ...config };
+    if (rest.codexPermissionMode === ANDRECOMP_RUNNER_PERMISSION_CAPABILITIES.codex.defaultMode) {
+      delete rest.codexPermissionMode;
+    }
+    rest.agentCoreMode = "runtime";
+    rest.enableAndrecompMcp = rest.agentCoreProtocol !== "a2a";
     return normalizeAndrecompOperationalSkillPreference(adapterType, { lifecycleMode: "per_turn", ...rest });
   }
   if (config.provider === "openai_dot" || config.provider === "claude_duet" || config.provider === "muse" || config.provider === "cursor_cloud") {

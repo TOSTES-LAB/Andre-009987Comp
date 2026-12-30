@@ -47,6 +47,13 @@ import {
   microsoftFoundryConnectionSummarySchema,
   microsoftFoundryDiscoveredModelSchema,
   microsoftFoundryDiscoveredAgentSchema,
+  awsAgentCorePreflightRequestSchema,
+  awsAgentCorePreflightResultSchema,
+  awsAgentCoreConnectionSummarySchema,
+  awsAgentCoreDiscoveredModelSchema,
+  awsAgentCoreDiscoveredRuntimeSchema,
+  awsAgentCoreRoleSetupRequestSchema,
+  awsAgentCoreRoleSetupResultSchema,
   probeCompanyStorageBackendSchema,
   upsertCompanyStorageBackendSchema,
   updateDecisionModelSchema,
@@ -2524,7 +2531,7 @@ registry.registerPath({
   path: "/api/companies/{companyId}/archive",
   tags: ["companies"],
   summary: "Archive a company",
-  description: "User-only. A person archives a company on its settings page at /<prefix>/company/settings. Archiving keeps its data. An archived company is hidden from the company switcher; a person restores it with Unarchive on the Organizations page at /<prefix>/companies. Link both pages when the person wants to restore it later.",
+  description: "User-only. A person archives a company on its settings page at /<prefix>/company/settings. Archiving keeps its data, but it stops its agents and cancels their queued and running work; say so when you explain it. An archived company is hidden from the company switcher; a person restores it with Unarchive on the Organizations page at /<prefix>/companies. Link both pages when the person wants to restore it later.",
   request: { params: z.object({ companyId: z.string() }) },
   responses: { 200: r.ok(), 401: r.unauthorized, 404: r.notFound },
 });
@@ -2583,11 +2590,14 @@ registry.registerPath({
   responses: { 200: r.ok(), 401: r.unauthorized, 404: r.notFound },
 });
 
+const FEEDBACK_EXPORT_GUIDANCE = "The web app has no feedback export control. A person exports feedback votes and trace bundles with `andrecomp feedback export` in a terminal.";
+
 registry.registerPath({
   method: "get",
   path: "/api/companies/{companyId}/feedback-traces",
   tags: ["companies"],
   summary: "List company feedback traces",
+  description: FEEDBACK_EXPORT_GUIDANCE,
   request: { params: z.object({ companyId: z.string() }) },
   responses: { 200: r.ok(), 401: r.unauthorized },
 });
@@ -5682,6 +5692,7 @@ registry.registerPath({
   path: "/api/issues/{id}/feedback-traces",
   tags: ["issues"],
   summary: "List issue feedback traces",
+  description: FEEDBACK_EXPORT_GUIDANCE,
   request: { params: z.object({ id: z.string() }) },
   responses: { 200: r.ok(), 401: r.unauthorized },
 });
@@ -6322,7 +6333,7 @@ registry.registerPath({
   path: "/api/routines/{id}",
   tags: ["routines"],
   summary: "Update a routine",
-  description: `Agents can update routines assigned to them, routines the person they work for is responsible for, routines their shared team owns, and routines of agents that report directly to them when that person may assign tasks. Changing who runs a routine always needs that person to be allowed to assign tasks, also when you run it yourself. Turning on a routine that another agent runs, or changing its schedule, needs the same. After a change, link the routine at /<prefix>/routines/<routineId>. ${PLUGIN_MANAGED_ROUTINE_GUIDANCE}`,
+  description: `Agents can update routines assigned to them, routines the person they work for is responsible for, routines their shared team owns, and routines of agents that report directly to them when that person may assign tasks. Changing who runs a routine always needs that person to be allowed to assign tasks, also when you run it yourself. Turning on a routine that another agent runs, or changing its schedule, needs the same. Pausing stops new runs only. A task that the routine already started keeps running: read activeIssue in the routine details and, when it is not null, tell the person and link that task. After a change, link the routine at /<prefix>/routines/<routineId>. ${PLUGIN_MANAGED_ROUTINE_GUIDANCE}`,
   request: {
     params: z.object({ id: z.string() }),
     body: jsonBody(updateRoutineSchema),
@@ -9957,7 +9968,7 @@ registry.registerPath({
   path: "/api/issues/{id}/tree-holds",
   tags: ["issues"],
   summary: "Create an issue tree hold",
-  description: "User-only. An agent cannot pause, cancel or resume a task tree, and this denial is final for agents. A person pauses the parent task and all of its subtasks on the company-prefixed task page /{prefix}/issues/{identifier}: More task actions, then Pause subtree. The person resumes it later on the same page with Resume subtree. Link that task page. Moving tasks to backlog or changing assignees is not a tree pause.",
+  description: "User-only. An agent cannot pause, cancel or resume a task tree, and this denial is final for agents. A person pauses the parent task and all of its subtasks on the company-prefixed task page /{prefix}/issues/{identifier}: More task actions, then Pause subtree. The person resumes it later on the same page with Resume subtree. Link that task page. Before you say what is running, list the parent's subtasks; the parent alone does not show it. Moving tasks to backlog or changing assignees is not a tree pause.",
   request: {
     params: z.object({ id: z.string() }),
     body: jsonBody(createIssueTreeHoldSchema),
@@ -12240,7 +12251,7 @@ registerCurrentRoute({
   path: "/api/health/dev-server/restart",
   tags: ["health"],
   summary: "Request a managed dev-server instance restart",
-  description: "Request a restart of this Andrecomp instance through its managed development-server supervisor. In authenticated deployments this requires a user account; an agent credential does not inherit user access from its responsible user or from a chat request. Hand that operation to an authorized user when the route denies the current agent. Returns 404 when no managed supervisor is available and 409 when no restart is required. Acceptance is not proof that the restart completed. This operation does not delete stored conversations or task comments.",
+  description: "Request a restart of this Andrecomp instance through its managed development-server supervisor. In authenticated deployments this requires a user account; an agent credential does not inherit user access from its responsible user or from a chat request. Hand that operation to an authorized user when the route denies the current agent. Returns 404 when no managed supervisor is available and 409 when no restart is required. No settings page has a restart control. The web app shows a Restart Required banner with the control only while this development server needs a restart; at other times the person who runs the server restarts it there, for example with `andrecomp service restart` when it is installed as a background service. Acceptance is not proof that the restart completed. This operation does not delete stored conversations or task comments.",
   responses: {
     202: r.ok(),
     403: r.forbidden,
@@ -13524,6 +13535,100 @@ registerCurrentRoute({
 
 registerCurrentRoute({
   "x-andrecomp-transport": "rest",
+  "x-andrecomp-connection-management": "connections:read",
+  method: "get",
+  path: "/api/companies/{companyId}/aws-agentcore/connections",
+  tags: ["ai-connections"],
+  summary: "List AWS Bedrock & AgentCore connections visible to the responsible user",
+  responses: {
+    200: r.ok(z.object({
+      connections: z.array(awsAgentCoreConnectionSummarySchema.extend({ enabled: z.boolean() })),
+    })),
+    401: r.unauthorized,
+    403: r.forbidden,
+    422: r.unprocessable,
+  },
+});
+
+registerCurrentRoute({
+  "x-andrecomp-transport": "rest",
+  "x-andrecomp-connection-management": "connections:configure",
+  method: "post",
+  path: "/api/companies/{companyId}/aws-agentcore/connections/role-setup",
+  tags: ["ai-connections"],
+  summary: "Generate Workload Identity OIDC IAM role setup and CloudFormation template for AWS Bedrock & AgentCore",
+  body: awsAgentCoreRoleSetupRequestSchema,
+  responses: {
+    200: r.ok(awsAgentCoreRoleSetupResultSchema),
+    400: r.badRequest,
+    401: r.unauthorized,
+    403: r.forbidden,
+    422: r.unprocessable,
+  },
+});
+
+registerCurrentRoute({
+  "x-andrecomp-transport": "rest",
+  "x-andrecomp-connection-management": "connections:configure",
+  method: "post",
+  path: "/api/companies/{companyId}/aws-agentcore/connections/preflight",
+  tags: ["ai-connections"],
+  summary: "Validate an AWS Bedrock & AgentCore connection and discover callable Bedrock models and AgentCore runtimes",
+  body: awsAgentCorePreflightRequestSchema,
+  responses: {
+    200: r.ok(awsAgentCorePreflightResultSchema),
+    400: r.badRequest,
+    401: r.unauthorized,
+    403: r.forbidden,
+    404: r.notFound,
+    422: r.unprocessable,
+  },
+});
+
+registerCurrentRoute({
+  "x-andrecomp-transport": "rest",
+  "x-andrecomp-connection-management": "connections:read",
+  method: "get",
+  path: "/api/companies/{companyId}/aws-agentcore/connections/{connectionId}/models",
+  tags: ["ai-connections"],
+  summary: "Discover callable Bedrock inference profiles and models on a saved AWS Bedrock & AgentCore connection",
+  responses: {
+    200: r.ok(z.object({
+      connectionId: z.string().uuid(),
+      region: z.string(),
+      openAiBaseUrl: z.string(),
+      models: z.array(awsAgentCoreDiscoveredModelSchema),
+    })),
+    401: r.unauthorized,
+    403: r.forbidden,
+    404: r.notFound,
+    422: r.unprocessable,
+  },
+});
+
+registerCurrentRoute({
+  "x-andrecomp-transport": "rest",
+  "x-andrecomp-connection-management": "connections:read",
+  method: "get",
+  path: "/api/companies/{companyId}/aws-agentcore/connections/{connectionId}/runtimes",
+  tags: ["ai-connections"],
+  summary: "Discover deployed Bedrock AgentCore runtimes on a saved AWS Bedrock & AgentCore connection",
+  responses: {
+    200: r.ok(z.object({
+      connectionId: z.string().uuid(),
+      region: z.string(),
+      consoleUrl: z.string(),
+      runtimes: z.array(awsAgentCoreDiscoveredRuntimeSchema),
+    })),
+    401: r.unauthorized,
+    403: r.forbidden,
+    404: r.notFound,
+    422: r.unprocessable,
+  },
+});
+
+registerCurrentRoute({
+  "x-andrecomp-transport": "rest",
   method: "get",
   path: "/api/companies/{companyId}/storage-backend",
   tags: ["environments"],
@@ -13618,8 +13723,8 @@ registerCurrentRoute({
 // --- Tool access -------------------------------------------------------------
 
 /** Where a person manages a company model service; agents relay this page instead of guessing a settings route. */
-function companyModelServiceSettingsPage(section: string, condition = "") {
-  return `People who manage connections configure, enable and test this in the ${section} section of the company-prefixed /company/settings/connections page; link it as a Markdown link to /<prefix>/company/settings/connections, not the general /company/settings page.${condition} Agent credentials cannot change or test it.`;
+function companyModelServiceSettingsPage(section: string) {
+  return `People who manage connections configure, enable and test this in the ${section} section of the company-prefixed /company/settings/connections page; link it as a Markdown link to /<prefix>/company/settings/connections, not the general /company/settings page. Agent credentials cannot change or test it.`;
 }
 
 for (const [method, suffix, summary] of [
@@ -13644,7 +13749,7 @@ for (const [method, suffix, summary] of [
   ["post", "/test", "Generate a fixed billed fast response sample"],
   ["get", "/history", "List fast response accounting and publication outcomes"],
 ] as const) registerCurrentRoute({ method, path: `/api/companies/{companyId}/fast-response${suffix}`, tags: ["fast-responses"], summary,
-  description: companyModelServiceSettingsPage("Fast response", " The section is shown only while an instance admin has fast responses turned on in /<prefix>/company/settings/instance/experimental."),
+  description: companyModelServiceSettingsPage("Fast response"),
   ...(method === "put" ? { body: updateFastResponseSchema } : {}), responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable } });
 
 const observabilitySignalReceiptSchema = z.object({

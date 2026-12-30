@@ -1,5 +1,9 @@
 import { resolveGrokDisableWebSearch } from "../../vendor/andrecomp-runner/index.js";
-import { agentHarnessType, normalizeClaudeRunnerOptions } from "@andrecomp/shared";
+import {
+  agentHarnessType,
+  isAwsAgentCoreRuntimeAgentConfig,
+  normalizeClaudeRunnerOptions,
+} from "@andrecomp/shared";
 import {
   optionalString,
   AndrecompRunnerProviderProfileError,
@@ -14,6 +18,12 @@ import {
   type AzureFoundryRunnerNativeProviderInput,
   type AzureFoundryRunnerProviderProfile,
 } from "./azure-foundry-profile.js";
+import {
+  buildAwsAgentCoreRuntimeNativeProviderInput,
+  parseAwsAgentCoreRuntimeProviderProfile,
+  type AwsAgentCoreRuntimeNativeProviderInput,
+  type AwsAgentCoreRuntimeRunnerProviderProfile,
+} from "./aws-agentcore-runtime-profile.js";
 import { resolveClaudeEffort, resolveGrokEffort, resolveQualifiedAcpxProfile } from "../../vendor/andrecomp-runner/index.js";
 import {
   isAndrecompRunnerProvider,
@@ -97,6 +107,7 @@ export type AndrecompRunnerProviderProfile =
       model: string | null;
       maxEstimatedSessionCostUsd: number | null;
     }
+  | AwsAgentCoreRuntimeRunnerProviderProfile
   | AzureFoundryRunnerProviderProfile
   | {
       provider: "acpx";
@@ -164,6 +175,7 @@ export type AndrecompRunnerNativeProviderInput =
         timeoutSeconds: number;
       };
     }
+  | AwsAgentCoreRuntimeNativeProviderInput
   | AzureFoundryRunnerNativeProviderInput
   | {
       provider: "acpx";
@@ -560,6 +572,11 @@ export function resolveAndrecompRunnerProviderProfile(
   }
 
   if (candidate === "aws_agentcore") {
+    if (isAwsAgentCoreRuntimeAgentConfig(config)) {
+      return parseAwsAgentCoreRuntimeProviderProfile(config, (code, message) => {
+        throw new AndrecompRunnerProviderProfileError(code, message);
+      });
+    }
     const agentCoreProfileId = optionalString(config.agentCoreProfileId);
     if (!agentCoreProfileId) {
       throw new AndrecompRunnerProviderProfileError(
@@ -733,6 +750,10 @@ export function resolveAndrecompRunnerNativeProviderInput(input: {
     id: string;
     projectEndpoint: string;
   } | null;
+  awsAgentCoreConnection?: {
+    id: string;
+    region: string;
+  } | null;
 }): AndrecompRunnerNativeProviderInput {
   const config = asRecord(input.adapterConfig);
   const profile = resolveAndrecompRunnerProviderProfile(config, { companyId: input.companyId });
@@ -857,6 +878,15 @@ export function resolveAndrecompRunnerNativeProviderInput(input: {
       },
       maxSessionListCostUsd,
     };
+  }
+  if (profile.provider === "aws_agentcore" && profile.backend === "aws_agentcore_runtime_api") {
+    return buildAwsAgentCoreRuntimeNativeProviderInput(
+      profile,
+      input.awsAgentCoreConnection,
+      (code, message) => {
+        throw new AndrecompRunnerProviderProfileError(code, message);
+      },
+    );
   }
   if (profile.provider === "aws_agentcore") {
     const stored = input.agentCoreProfile;

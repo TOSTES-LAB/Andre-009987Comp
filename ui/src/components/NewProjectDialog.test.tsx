@@ -749,15 +749,15 @@ it("bounds render and search work linearly for company-sized repository and proj
 
   const MAX_MATCH_WORK = repoCount * 4;
   let matchWorkCount = 0;
-  const originalFuzzy = searchableSelect.fuzzyTextMatchesQuery;
+  const originalScoreRepo = searchableSelect.scorePreparedProjectRepository;
   const matchSpy = vi
-    .spyOn(searchableSelect, "fuzzyTextMatchesQuery")
-    .mockImplementation((text, query) => {
+    .spyOn(searchableSelect, "scorePreparedProjectRepository")
+    .mockImplementation((prepared, query) => {
       matchWorkCount += 1;
       if (matchWorkCount > MAX_MATCH_WORK) {
-        throw new Error(`Runaway fuzzy match work: ${matchWorkCount} > ${MAX_MATCH_WORK}`);
+        throw new Error(`Runaway repository match work: ${matchWorkCount} > ${MAX_MATCH_WORK}`);
       }
-      return originalFuzzy(text, query);
+      return originalScoreRepo(prepared, query);
     });
 
   const harness = renderForm();
@@ -1205,6 +1205,159 @@ it("refreshes repositories through to GitHub when clicking the refresh button in
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("cryppadotta/andrecomp-ceo");
     });
+  } finally {
+    await harness.unmount();
+  }
+});
+
+it("filters and ranks repository search results accurately for partial and owner/repo queries", async () => {
+  vi.mocked(projectsApi.environmentOptions).mockResolvedValue({
+    groups: [
+      {
+        storageProviderPluginId: "storage",
+        requiresGitAuthorization: false,
+        environments: [{ id: "env-1", name: "Andrecomp Compute" }],
+      },
+    ],
+    defaultEnvironmentId: "env-1",
+    error: null,
+  } as never);
+  vi.mocked(projectsApi.repositoryOptions).mockResolvedValue({
+    repositories: [
+      {
+        id: "1",
+        fullName: "acme/my-andrecomp-app",
+        url: "https://github.com/acme/my-andrecomp-app",
+        private: false,
+        connections: ["Acme GitHub"],
+      },
+      {
+        id: "2",
+        fullName: "cryppadotta/andrecomp-ceo",
+        url: "https://github.com/cryppadotta/andrecomp-ceo",
+        private: true,
+        connections: ["Cryppadotta GitHub"],
+      },
+      {
+        id: "3",
+        fullName: "other/unrelated",
+        url: "https://github.com/other/unrelated",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "4",
+        fullName: "andrecomp/.github",
+        url: "https://github.com/andrecomp/.github",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "5",
+        fullName: "andrecomp/agent-plugins",
+        url: "https://github.com/andrecomp/agent-plugins",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "6",
+        fullName: "andrecomp/agentcompanies.io",
+        url: "https://github.com/andrecomp/agentcompanies.io",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "7",
+        fullName: "andrecomp/aixiv",
+        url: "https://github.com/andrecomp/aixiv",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "8",
+        fullName: "andrecomp/my-andrecomp",
+        url: "https://github.com/andrecomp/my-andrecomp",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "9",
+        fullName: "TOSTES-LAB/Andre-009987Comp",
+        url: "https://github.com/TOSTES-LAB/Andre-009987Comp",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "10",
+        fullName: "andrecomp/andrecomp-content",
+        url: "https://github.com/andrecomp/andrecomp-content",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+      {
+        id: "11",
+        fullName: "andrecomp/andrecomp-docs",
+        url: "https://github.com/andrecomp/andrecomp-docs",
+        private: false,
+        connections: ["Andrecomp GitHub"],
+      },
+    ],
+    connectionCount: 2,
+    failedConnectionCount: 0,
+  });
+
+  const harness = renderForm();
+  try {
+    await harness.mount();
+
+    const addContextBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Add context"]')!;
+    await act(async () => {
+      addContextBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      addContextBtn.click();
+    });
+    const addRepoItem = [...document.querySelectorAll('[role="menuitem"]')].find((el) =>
+      el.textContent?.includes("Add repository"),
+    ) as HTMLElement;
+    await act(async () => {
+      addRepoItem.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const searchInput = document.querySelector<HTMLInputElement>('input[aria-label="Search all repositories"]')!;
+    const readOptionNames = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (el) => el.querySelector(".font-medium")?.textContent ?? "",
+      );
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(searchInput, "andrecomp");
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const partialNames = readOptionNames();
+    expect(partialNames[0]).toBe("TOSTES-LAB/Andre-009987Comp");
+    expect(partialNames.slice(1, 4)).toEqual([
+      "cryppadotta/andrecomp-ceo",
+      "andrecomp/andrecomp-docs",
+      "andrecomp/andrecomp-content",
+    ]);
+    expect(partialNames.indexOf("acme/my-andrecomp-app")).toBeGreaterThan(3);
+    expect(partialNames.indexOf("acme/my-andrecomp-app")).toBeLessThan(partialNames.indexOf("andrecomp/.github"));
+    expect(partialNames.indexOf("andrecomp/my-andrecomp")).toBeLessThan(partialNames.indexOf("andrecomp/.github"));
+    expect(partialNames.indexOf("andrecomp/.github")).toBeLessThan(partialNames.indexOf("other/unrelated"));
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        searchInput,
+        "TOSTES-LAB/Andre-009987Comp",
+      );
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(readOptionNames()).toEqual([
+      "TOSTES-LAB/Andre-009987Comp",
+      "andrecomp/andrecomp-docs",
+      "andrecomp/andrecomp-content",
+      "andrecomp/my-andrecomp",
+    ]);
   } finally {
     await harness.unmount();
   }

@@ -1,7 +1,7 @@
 import { managedSandboxRequired } from "./managed-sandbox-host-floor.js";
 import { assertProviderApiPlacementPolicy, managedCursorApiDefaultEnabled, resolveProviderApiPlacement } from "./native-runtime/provider-api-placement.js";
 import type { Db } from "@andrecomp/db";
-import { agentHarnessName, agentHarnessType, andrecompRunnerProfileForHarness, isEnvironmentDriverSupportedForAdapter, andrecompRunnerSupportsPlatform, type AgentRunnerChoice, type AgentRunnerAvailability } from "@andrecomp/shared";
+import { agentHarnessName, agentHarnessType, isAwsAgentCoreRuntimeAgentConfig, andrecompRunnerProfileForHarness, isEnvironmentDriverSupportedForAdapter, andrecompRunnerSupportsPlatform, type AgentRunnerChoice, type AgentRunnerAvailability } from "@andrecomp/shared";
 import { normalizeLegacyRunnerProvider, ANDRECOMP_RUNNER_DEFAULT_MODELS } from "@andrecomp/adapter-utils";
 import { resolveClaudeModel } from "@andrecomp/adapter-claude-local";
 import { DEFAULT_GROK_LOCAL_MODEL } from "@andrecomp/adapter-grok-local";
@@ -394,7 +394,13 @@ export async function assertRunnerTaskEnvironmentSupportsHarness(db: Db, company
 }) {
   if (input.adapterType !== "andrecomp_runner") return;
   const harness = agentHarnessName(input.adapterType, input.adapterConfig ?? {});
-  if (harness === "cursor_cloud" || harness === "azure_foundry") return;
+  if (
+    harness === "cursor_cloud" ||
+    harness === "azure_foundry" ||
+    (harness === "aws_agentcore" && isAwsAgentCoreRuntimeAgentConfig(input.adapterConfig ?? {}))
+  ) {
+    return;
+  }
   const { instanceSettingsService } = await import("./instance-settings.js");
   const { environmentService } = await import("./environments.js");
   const settings = await instanceSettingsService(db).get();
@@ -415,6 +421,26 @@ export async function resolveNewAgentRunnerForCompany(db: Db, companyId: string,
   const disabledTypes = await adapterSettingsService(db).getDisabledTypes();
   input = { ...input, disabledTypes };
   const harnessType = agentHarnessType(input.adapterType ?? "process", input.adapterConfig);
+  const awsAgentCoreRuntime =
+    harnessType === "aws_agentcore" &&
+    isAwsAgentCoreRuntimeAgentConfig(input.adapterConfig) &&
+    input.runner !== "legacy" &&
+    (input.adapterType === "andrecomp_runner" || input.runner === "andrecomp");
+  if (awsAgentCoreRuntime) {
+    const { instanceSettingsService } = await import("./instance-settings.js");
+    const settings = await instanceSettingsService(db).get();
+    if (disabledTypes.includes("aws_agentcore") || disabledTypes.includes("andrecomp_runner")) {
+      throw unprocessable("AWS AgentCore is disabled on this instance. Enable its adapter or choose another harness.", { code: "agent_runner_unavailable" });
+    }
+    assertProviderApiPlacementPolicy(settings.general ?? {}, "aws_agentcore");
+    const selected = resolveNewAgentRunner({ ...input, target: localAgentRunnerTarget() });
+    try { if (!input.setupOnly) resolveProviderApiPlacement({ agent: selected }); }
+    catch (error) {
+      if (error instanceof AndrecompRunnerProviderProfileError) throw unprocessable(error.message, { code: error.code });
+      throw error;
+    }
+    return { ...selected, defaultEnvironmentId: null };
+  }
   const azureFoundry = harnessType === "azure_foundry"
     && input.runner !== "legacy"
     && (input.adapterType === "andrecomp_runner" || input.runner === "andrecomp");

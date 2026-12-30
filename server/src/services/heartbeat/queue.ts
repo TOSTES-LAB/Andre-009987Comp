@@ -20,6 +20,7 @@ import {
   readWarmBoardChatPreflight as readWarmBoardChatPreflightImpl,
   tryDirectClaimWarmBoardChatComment as tryDirectClaimWarmBoardChatCommentImpl,
 } from "./warm-chat-intake.js";
+import { tryFastClearChatControlRecoveryDispatchGate } from "./chat-control-dispatch-fast-gate.js";
 import { QUEUED_RUN_AGING_MS, RECOVERY_WAKE_REASONS, createQueuedRunDispatcher, hasQueuedRunAged, isPersonRequestedRun, queuedRunDispatchClass } from "./queued-run-dispatch-order.js";
 import { reserveAutomaticRunStart } from "../recovery/automatic-run-brake.js";
 import { decideUnattendedWorkLimit, holdTaskAtUnattendedWorkLimit, readUnattendedWork, unattendedWorkLimitText } from "../recovery/unattended-work-limit.js";
@@ -1109,12 +1110,31 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       gateContext?: ChatControlRecoveryGateContext,
     ) => Promise<typeof heartbeatRuns.$inferSelect | null>,
     nativeRecovery = false,
-    gateOptions?: { deferClaimProfilePatch?: boolean },
+    gateOptions?: {
+      deferClaimProfilePatch?: boolean;
+      allowSingleStatementDispatchFastPath?: boolean;
+      onDecline?: (reason: string) => void;
+    },
   ) {
     const issueId = readNonEmptyString(
       parseObject(run.contextSnapshot).issueId,
     );
     if (!issueId || run.invocationSource !== "automation") return onClear(db, { inTransaction: false });
+    if (
+      stage === "dispatch" &&
+      !nativeRecovery &&
+      gateOptions?.allowSingleStatementDispatchFastPath &&
+      !options.beforeChatControlRecoveryCheck
+    ) {
+      const fastCleared = await tryFastClearChatControlRecoveryDispatchGate(
+        db,
+        run,
+        issueId,
+      );
+      if (fastCleared) {
+        return onClear(db, { inTransaction: false });
+      }
+    }
     await options.beforeChatControlRecoveryCheck?.({
       runId: run.id,
       issueId,
@@ -1282,7 +1302,10 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
             ...(deferPatch && chatControlProfilePatch ? { chatControlProfilePatch } : {}),
           });
         }
-        if (proof.kind === "unresolved" && stage === "claim") return null;
+        if (proof.kind === "unresolved" && stage === "claim") {
+          gateOptions?.onDecline?.("chat_control_recovery_unresolved");
+          return null;
+        }
         const now = new Date();
         const stopped = proof.kind === "stopped";
         const code = stopped
@@ -1511,11 +1534,14 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     companyAgents?: AgentOrgRow[],
     deferredPostCommitEffects?: WakeQueuePostCommitEffect[],
     deferredCancellations?: Array<() => Promise<void>>,
-    slots?: { full: boolean },
+    slots?: { full: boolean; declineReason?: string },
     prefetched?: {
       agent?: typeof agents.$inferSelect;
     },
   ) {
+    const recordDecline = (reason: string) => {
+      if (slots && !slots.declineReason) slots.declineReason = reason;
+    };
     if (run.status !== "queued") return run;
     const claimStartMs = Date.now();
     const runCreatedAtMs = new Date(run.createdAt).getTime();
@@ -1531,7 +1557,10 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     // anything it started now would be cut off by its own exit.
     const refreshing = refreshRunAdmission();
     if (refreshing) await refreshing;
-    if (isRunAdmissionClosed()) return null;
+    if (isRunAdmissionClosed()) {
+      recordDecline("run_admission_closed");
+      return null;
+    }
     // A system continuation queued while its task was open has nothing left to
     // do once another run finished or cancelled the task before this one
     // started. A person's message on a done task is not one of these reasons.
@@ -2386,14 +2415,17 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
                 lockedRun.status !== "queued" ||
                 lockedRun.wakeupRequestId !== wake.id
               ) {
+                recordDecline("queued_comment_wake_mismatch");
                 return { kind: "stale" as const, run: null };
               }
 
               let chatControlProfilePatch: Record<string, unknown> = {};
               if (lockedRun.invocationSource === "automation") {
                 const admission = readChatControlRecoveryAdmission(lockedRun);
-                if (admission === "invalid")
+                if (admission === "invalid") {
+                  recordDecline("chat_control_recovery_admission_invalid");
                   return { kind: "stale" as const, run: null };
+                }
                 const proof = await readChatControlRecoveryStop(
                   tx as unknown as Db,
                   {
@@ -2405,8 +2437,10 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
                   true,
                   { lockedInTransaction: true, run: lockedRun, wake },
                 );
-                if (proof.kind === "unresolved")
+                if (proof.kind === "unresolved") {
+                  recordDecline("chat_control_recovery_unresolved");
                   return { kind: "stale" as const, run: null };
+                }
                 if (proof.kind === "stopped") {
                   const error =
                     "Automatic continuation stopped by the committed chat conversation close. Send a fresh request in chat or on the task.";
@@ -2807,9 +2841,16 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
               : tx.transaction((claimTx) => runOrdinaryClaim(claimTx));
           },
           false,
-          { deferClaimProfilePatch: !nativeReviewContext },
+          { deferClaimProfilePatch: !nativeReviewContext, onDecline: recordDecline },
         ).catch((error: unknown) => {
-          if (error instanceof StaleClaimRollback || error instanceof RunAdmissionClosedDuringClaim) return null;
+          if (error instanceof StaleClaimRollback) {
+            recordDecline("stale_claim_rollback");
+            return null;
+          }
+          if (error instanceof RunAdmissionClosedDuringClaim) {
+            recordDecline("run_admission_closed");
+            return null;
+          }
           if (error instanceof AgentRunSlotsFull) {
             if (slots) slots.full = true;
             return null;
@@ -3874,7 +3915,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       };
 
       const claimedRuns: Array<typeof heartbeatRuns.$inferSelect> = [];
-      const slots = { full: false };
+      const slots: { full: boolean; declineReason?: string } = { full: false };
       let claimAttempts = 0;
       const triedThisPass: string[] = [];
       for (let candidate = dispatcher.next(); candidate; candidate = dispatcher.next()) {
@@ -3914,6 +3955,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           continue;
         }
         let claimed: typeof heartbeatRuns.$inferSelect | null;
+        slots.declineReason = undefined;
         try {
           claimed = await claimQueuedRun(
             queuedRun,
@@ -3941,7 +3983,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
         if (!claimed) {
           await start.release();
           if (slots.full) break;
-          noteDeclinedAgedClaim(candidate, "claim_declined");
+          noteDeclinedAgedClaim(candidate, slots.declineReason ?? "claim_declined");
           backOffClaim(candidate, dispatcher.personRun(candidate), await resolveBackoffTaskStamp(candidate, taskStamp));
           continue;
         }

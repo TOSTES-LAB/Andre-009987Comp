@@ -152,8 +152,10 @@ If admission is still pending, retry `andrecomp_dot_request_turn` with the same
 ID and exact prompt to inspect the same intake; no second task or human nudge
 is required. Events also notify work queued behind another active assignment.
 
-For a short text reply in the pairing operator's Andrecomp chat, Dot can call
-`andrecomp_dot_finish` once after explicit acceptance. Pass the
+Follow `completionInstructions` from the current `andrecomp_dot_read` response.
+For an eligible short text reply in the pairing operator's Andrecomp chat,
+Dot can call `andrecomp_dot_finish` once after explicit acceptance if the
+tool schema supports `report`. Pass the
 `andrecomp_finish` name and arguments as `report`, a stable `reportRequestId`,
 and a distinct stable finish `requestId`. Andrecomp validates the report and
 passes its canonical result to Runner to finish the turn. Use this path for
@@ -170,7 +172,6 @@ and preserves the correction for the next turn.
 For other work, or when the client only supports the existing `result` form,
 call `andrecomp_finish` or `andrecomp_block` through the tool bridge and pass
 the exact accepted report as `result` to `andrecomp_dot_finish`.
-`andrecomp_dot_read` includes the steps in `completionInstructions`.
 Andrecomp's ordinary result and status finalizers decide the task disposition.
 Dot can discover its assigned tasks and request normal admission with
 `andrecomp_dot_tasks` and `andrecomp_dot_request_work`.

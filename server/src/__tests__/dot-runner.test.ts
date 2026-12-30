@@ -866,6 +866,10 @@ describe("durable Dot Runner integration", () => {
         expect(capabilities.idle.instruction).not.toContain("new task's description");
         expect(finishTool?.description).not.toContain("accepted blocked report");
         expect(finishTool?.description).toContain("after explicit acceptance");
+        const bridge = definitions.find(tool => tool.name === "andrecomp_dot_tool");
+        expect(bridge?.description).toContain("completionInstructions");
+        expect(bridge?.description).not.toContain("Invoke andrecomp_finish or andrecomp_block before ending the turn");
+        expect(bridge?.description).toContain("feedbackReceipts");
       }
       const requests = await Promise.all([1, 2, 3].map(async () => (
         await tools.callTool(f.principal, `${toolPrefix}_request_turn`, { prompt, requestId })
@@ -2323,7 +2327,24 @@ describe("durable Dot Runner integration", () => {
         const acceptRequestId = randomUUID();
         const accepted = await call("andrecomp_dot_accept", { assignmentId, requestId: acceptRequestId });
         if (accepted.status !== "accepted") await receipt(acceptRequestId, { status: "accepted" });
+        if (scenario === "managed task") {
+          expect(work.instructions).toBe(assignment.projection.instructions);
+          expect(work.completionInstructions).toContain("Use andrecomp_dot_tool");
+          expect(work.completionInstructions).not.toContain("reportRequestId");
+        }
         if (scenario === "one call") {
+          const { instructions, ...context } = assignment.projection;
+          const legacy = "Invoke andrecomp_finish or andrecomp_block, then submit the same structured result with andrecomp_dot_finish.";
+          expect(instructions).toContain(legacy);
+          expect(work).toMatchObject(context);
+          expect(work.instructions).toBe(String(instructions).replace(legacy, "Follow this assignment's completionInstructions."));
+          expect(work.completionInstructions).toContain("after explicit acceptance use one andrecomp_dot_finish call");
+          expect(work.completionInstructions).toContain("clients without report support");
+          const read = (await call.send("andrecomp_dot_read", { assignmentId })).body.result;
+          expect(JSON.parse(read.content[0].text)).toEqual(read.structuredContent);
+          expect(read.structuredContent.result).toMatchObject({
+            status: "accepted", instructions: work.instructions, completionInstructions: work.completionInstructions,
+          });
           const withFile = input("Eleven.");
           const response = await call.send("andrecomp_dot_finish", {
             ...withFile, report: { ...withFile.report, arguments: { ...withFile.report.arguments, evidence: [{ path: "report.pdf" }] } },
