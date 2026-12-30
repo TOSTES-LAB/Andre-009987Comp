@@ -50,6 +50,7 @@ export const TELEGRAM_COMMANDS = [
   { command: "connect", description: "Link your Telegram account to Andrecomp" },
   { command: "task", description: "Start or continue a Andrecomp task" },
   { command: "status", description: "Show the active Andrecomp task" },
+  { command: "stop", description: "Stop the active agent run" },
   { command: "new", description: "Start a new task after the current one" },
   { command: "close", description: "Close the active chat conversation" },
 ] as const;

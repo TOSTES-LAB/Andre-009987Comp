@@ -17,7 +17,6 @@ export const DEVICE_STORAGE_KEYS = {
   sharedPollPrefix: "andrecomp:shared-poll:",
   legacyUi: "andrecomp.legacy-ui",
   experimentalMinichat: "andrecomp.experimental-minichat",
-  experimentalProjectBasedChats: "andrecomp.experimental-project-based-chats",
   theme: "andrecomp.theme",
   analyticsConsent: "andrecomp.analyticsConsent",
   // This browser's sign-in to a local board as the operator of this computer.
@@ -29,6 +28,7 @@ export const DEVICE_STORAGE_KEYS = {
   recordDetailDrawerWidth: "andrecomp.records.detailDrawer.width",
   artifactsLayout: "andrecomp.artifacts.layout",
   diffLineWrap: "andrecomp.diff-line-wrap",
+  galleryAutoplayVideos: "andrecomp.gallery.autoplay-videos",
   skillStudioPaneSizes: "skillStudio.paneSizes",
   taskDetailPropertiesPaneWidth: "taskChatRedesign.taskDetailPropertiesPaneWidth",
   designSandbox: "andrecomp.design-proposals.sandbox",

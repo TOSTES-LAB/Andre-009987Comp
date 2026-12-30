@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  stripTeamsTitleMentions,
+  teamsBotMentionNames,
   teamsInboundControls,
   teamsMessageIsSlashCommand,
   teamsMessageMeetsMentionRequirement,
@@ -232,5 +234,95 @@ describe("Microsoft Teams inbound controls and mention rules", () => {
         },
       }),
     ).toBe(false);
+  });
+
+  it("strips multi-word bot mentions when deriving issue titles without stripping ordinary prose", () => {
+    const multiWordEndpoint = {
+      botExternalId: "a42feaba-9895-4e69-b528-c9208456e193",
+      botDisplayName: "Andrecomp Staging QA",
+      botUsername: "Andrecomp Staging QA",
+    };
+
+    expect(
+      stripTeamsTitleMentions(multiWordEndpoint, {
+        text: "@Andrecomp Staging QA Hello from channel!",
+        isMention: true,
+        raw: {
+          text: "<at>Andrecomp Staging QA</at> Hello from channel!",
+          entities: [
+            {
+              type: "mention",
+              text: "<at>Andrecomp Staging QA</at>",
+              mentioned: {
+                id: `28:${multiWordEndpoint.botExternalId}`,
+                name: "Andrecomp Staging QA",
+              },
+            },
+          ],
+        },
+      }),
+    ).toBe("Hello from channel!");
+
+    expect(
+      stripTeamsTitleMentions(multiWordEndpoint, {
+        text: "@Andrecomp Staging QA: investigate latency spike",
+        isMention: true,
+      }),
+    ).toBe("investigate latency spike");
+
+    expect(
+      stripTeamsTitleMentions(multiWordEndpoint, {
+        text: "<at>Andrecomp Staging QA</at> Ship the release",
+        isMention: true,
+      }),
+    ).toBe("Ship the release");
+
+    expect(
+      stripTeamsTitleMentions(multiWordEndpoint, {
+        text: "@Andrecomp Staging QA",
+        isMention: true,
+      }),
+    ).toBe("");
+
+    // Ordinary prose containing the bot's display name without @ or <at> must stay intact
+    expect(
+      stripTeamsTitleMentions(multiWordEndpoint, {
+        text: "Update Andrecomp Staging QA docs",
+        isMention: false,
+      }),
+    ).toBe("Update Andrecomp Staging QA docs");
+
+    // Recovered Teams deliveries lose raw.entities and may use normal endpoint defaults
+    // where botUsername is null and botDisplayName is the assigned agent name ("Andrecomp")
+    // rather than the Teams bot display name ("Andrecomp Staging QA").
+    const defaultEndpoint = {
+      botExternalId: "a42feaba-9895-4e69-b528-c9208456e193",
+      botDisplayName: "Andrecomp",
+      botUsername: null,
+    };
+    const extractedNames = teamsBotMentionNames(defaultEndpoint, {
+      isMention: true,
+      raw: {
+        text: "<at>Andrecomp Staging QA</at> Hello from channel!",
+        entities: [
+          {
+            type: "mention",
+            text: "<at>Andrecomp Staging QA</at>",
+            mentioned: {
+              id: `28:${defaultEndpoint.botExternalId}`,
+              name: "Andrecomp Staging QA",
+            },
+          },
+        ],
+      },
+    });
+    expect(extractedNames).toEqual(["Andrecomp Staging QA"]);
+    expect(
+      stripTeamsTitleMentions(defaultEndpoint, {
+        text: "@Andrecomp Staging QA Hello from channel!",
+        isMention: true,
+        raw: { andrecompBotMentionNames: extractedNames },
+      }),
+    ).toBe("Hello from channel!");
   });
 });

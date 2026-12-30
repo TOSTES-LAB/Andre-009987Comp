@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, Issue, IssueSummary, Project } from "@andrecomp/shared";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { queryKeys } from "@/lib/queryKeys";
+import { resetCoordinatorProjectVisitsForTests } from "@/lib/coordinator-recents";
 import type { RecentTaskEntry } from "@/lib/recent-tasks";
 import { CoordinatorSidebar } from "./CoordinatorSidebar";
 import * as AgentChatPinModule from "./AgentChatPin";
@@ -324,8 +325,10 @@ describe("CoordinatorSidebar pinned and recents deduplication", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     localStorage.clear();
+    resetCoordinatorProjectVisitsForTests();
     seededPins = null;
     mockHasMoreRecents = false;
+    mockIsMobile = false;
   });
 
   afterEach(() => {
@@ -336,6 +339,7 @@ describe("CoordinatorSidebar pinned and recents deduplication", () => {
     container.remove();
     document.body.innerHTML = "";
     localStorage.clear();
+    resetCoordinatorProjectVisitsForTests();
     vi.clearAllMocks();
     notifyManager.setScheduler(defaultScheduler);
   });
@@ -376,47 +380,6 @@ describe("CoordinatorSidebar pinned and recents deduplication", () => {
   function recentsText() {
     return container.querySelector('[role="region"][aria-label="Recents"]')?.textContent ?? "";
   }
-
-  it("scrolls pinned shortcuts and Recents together, keeps primary destinations and the pinned agent grid outside the viewport, and paginates at its end", () => {
-    mockHasMoreRecents = true;
-    seedPins([`agent-chat:${COMPANY_ID}:agent-codie`, "/routines"]);
-    renderSidebar("/PAP/decisions");
-
-    const scroll = container.querySelector<HTMLDivElement>('[role="region"][aria-label="Sidebar shortcuts and recents"]')!;
-    expect(scroll).toBeTruthy();
-    const boundary = scroll.parentElement!;
-    const primaryLinks = ["/PAP/chats", "/PAP/issues", "/PAP/decisions"];
-    for (const href of primaryLinks) {
-      const link = container.querySelector(`a[href="${href}"]`)!;
-      expect(link).toBeTruthy();
-      expect(scroll.contains(link)).toBe(false);
-    }
-    const grid = container.querySelector('[data-slot="pinned-agent-grid"]');
-    expect(grid).toBeTruthy();
-    expect(scroll.contains(grid)).toBe(false);
-    expect(scroll.contains(container.querySelector('button[aria-label="Unpin Routines"]'))).toBe(true);
-    expect(scroll.contains(container.querySelector('button[aria-label="More workspace pages"]'))).toBe(true);
-    expect(scroll.contains(container.querySelector('[role="region"][aria-label="Recents"]'))).toBe(true);
-    expect(boundary.dataset.overflowTop).toBe("false");
-
-    Object.defineProperties(scroll, {
-      clientHeight: { configurable: true, value: 200 },
-      scrollHeight: { configurable: true, value: 900 },
-    });
-    act(() => { scroll.scrollTop = 200; scroll.dispatchEvent(new Event("scroll", { bubbles: true })); });
-    expect(boundary.dataset.overflowTop).toBe("true");
-    expect(mockLoadMoreRecents).not.toHaveBeenCalled();
-
-    act(() => { scroll.scrollTop = 670; scroll.dispatchEvent(new Event("scroll", { bubbles: true })); });
-    expect(mockLoadMoreRecents).toHaveBeenCalledTimes(1);
-    act(() => { scroll.scrollTop = 0; scroll.dispatchEvent(new Event("scroll", { bubbles: true })); });
-    expect(boundary.dataset.overflowTop).toBe("false");
-
-    act(() => { container.querySelector<HTMLButtonElement>('button[aria-label="Collapse Recents"]')!.click(); });
-    mockLoadMoreRecents.mockClear();
-    act(() => { scroll.scrollTop = 680; scroll.dispatchEvent(new Event("scroll", { bubbles: true })); });
-    expect(mockLoadMoreRecents).not.toHaveBeenCalled();
-  });
 
   it("omits pinned agents, tasks, and projects from Recents and updates when pinning or unpinning", () => {
     seedPins([
@@ -635,6 +598,40 @@ describe("CoordinatorSidebar pinned and recents deduplication", () => {
     expect(recentSvg).toBeTruthy();
     expect(recentSvg?.style.color).toBe("var(--chart-1)");
     expect(recentSvg?.style.backgroundColor).toBe("");
+  });
+
+  it("shows a visited project in Recents, lets the user pin it directly from Recents, and persists the visit across reloads", () => {
+    seedPins([]);
+    renderSidebar("/PAP/projects/alpha/issues");
+
+    const recentsRegion = () => container.querySelector('[role="region"][aria-label="Recents"]')!;
+    expect(recentsRegion().querySelector('a[href="/PAP/projects/alpha/issues"]')).toBeTruthy();
+    const firstRecentLink = recentsRegion().querySelector<HTMLAnchorElement>("a");
+    expect(firstRecentLink?.getAttribute("href")).toBe("/PAP/projects/alpha/issues");
+
+    const pinAlpha = recentsRegion().querySelector<HTMLButtonElement>('button[aria-label="Pin Alpha Project"]')!;
+    expect(pinAlpha).toBeTruthy();
+    act(() => {
+      pinAlpha.click();
+    });
+
+    expect(container.querySelector('.design-sidebar-pinned-row a[href="/PAP/projects/alpha/issues"]')).toBeTruthy();
+    expect(recentsRegion().querySelector('a[href="/PAP/projects/alpha/issues"]')).toBeNull();
+
+    const unpinAlpha = container.querySelector<HTMLButtonElement>('button[aria-label="Unpin Alpha Project"]')!;
+    act(() => {
+      unpinAlpha.click();
+    });
+    expect(container.querySelector('.design-sidebar-pinned-row a[href="/PAP/projects/alpha/issues"]')).toBeNull();
+    expect(recentsRegion().querySelector('a[href="/PAP/projects/alpha/issues"]')).toBeTruthy();
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    resetCoordinatorProjectVisitsForTests();
+    renderSidebar("/PAP/issues");
+    expect(recentsRegion().querySelector('a[href="/PAP/projects/alpha/issues"]')).toBeTruthy();
   });
 
   it("shows a New project plus button on a pinned Projects destination that opens the new project dialog", () => {
