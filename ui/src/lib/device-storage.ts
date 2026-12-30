@@ -16,7 +16,6 @@ export const DEVICE_STORAGE_KEYS = {
   chunkLoadReloadAttempts: "andrecomp:chunk-load-reload-attempts",
   sharedPollPrefix: "andrecomp:shared-poll:",
   legacyUi: "andrecomp.legacy-ui",
-  experimentalDecChatLayout: "andrecomp.experimental-dec-chat-layout",
   experimentalMinichat: "andrecomp.experimental-minichat",
   experimentalProjectBasedChats: "andrecomp.experimental-project-based-chats",
   theme: "andrecomp.theme",

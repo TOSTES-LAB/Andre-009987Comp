@@ -3,12 +3,14 @@ import type { NativeRuntimeContextSnapshot } from "../../vendor/andrecomp-runner
 import { canonicalNativeRuntimeContextDigest } from "../../vendor/andrecomp-runner/index.js";
 import {
   AGENT_CHAT_DIRECTIVE,
+  AGENT_CHAT_DIRECTIVE_WITHOUT_SECRETS_PAGE,
   COORDINATOR_CHAT_HANDOFF_DIRECTIVE,
   RESPONSIBILITIES_CHAT_DIRECTIVE,
 } from "../agent-conversations.js";
 
 const GUIDES = [
   { name: "Andrecomp chat guide", text: AGENT_CHAT_DIRECTIVE },
+  { name: "Andrecomp chat guide", text: AGENT_CHAT_DIRECTIVE_WITHOUT_SECRETS_PAGE },
   { name: "Andrecomp coordination guide", text: COORDINATOR_CHAT_HANDOFF_DIRECTIVE },
   { name: "Andrecomp responsibilities guide", text: RESPONSIBILITIES_CHAT_DIRECTIVE },
 ].map((guide) => ({
