@@ -80,9 +80,23 @@ A successful background check confirms setup. If Muse’s background detector mi
 
 For an agent assigned directly to Muse, Andrecomp keeps new tasks and chats queued once the last saved check is more than 90 seconds old. This allows one minute of silence and 30 seconds for reporting. The queue keeps the original run and wake request without starting a Runner or spending its acceptance window.
 
-If checks stop while a task or chat is queued or the offer is still open, the next run status refresh shows **No recent Muse detector check**. A fresh check clears that warning on refresh. It cannot confirm that Muse picked up the assignment. A review hold still takes priority.
+If checks stop while a task or chat is queued or the offer is still open, the next run status refresh shows **No recent Muse detector check**. For a queued request, Andrecomp shows this warning even when the agent is busy. Freeing a slot alone cannot start the request. A fresh check clears the warning on refresh. It cannot confirm that Muse picked up the assignment. A review hold still takes priority.
+
+Check **Client version** in Runtime. Invitations install v10 by default. On v10, restore detector checks or consider reassignment. There is no in-app upgrade. The [v11 test guide](#testing-the-v11-candidate) covers a dedicated test installation and a supervised upgrade of an idle connection. Review the additional task operations before opting in. Do not upgrade while work is pending.
+
+For a verified v11 connection, the company owner who connected Muse can choose **Offer task in Muse** on an eligible queued Todo. The owner must have created the task, be responsible for it and still have permission to configure and wake the agent. The agent must be idle. This option applies only to the original assignment with a single queued wake. Chats, combined requests and work awaiting review are excluded.
+
+1. Check the task and agent in the dialog. **Offer task** starts the selected run through Runner, subject to normal admission and budget limits. Other work stays queued.
+2. Wait for Andrecomp to show an open offer. If the request times out or the task changes, refresh the original run and review its current status before deciding what to do. Use **Stop** to cancel in Andrecomp. Check any outstanding worker review separately.
+3. Check Muse’s main chat for a request or private safety notice. If there is no notice, ask Muse to run `pickup --brief` with the paired Andrecomp client and review the task. The client reads the mailbox. It cannot start a queued run, restore detector contact or accept work. Muse decides separately whether to accept under the existing permissions. Never use another pickup to override a review or repeat a decision.
+
+This is supervised pickup. It does not count as unattended delivery. If the action is unavailable, check the connection and any holds in Runtime and wait for detector checks to resume.
 
 If the acceptance deadline or assignment expiry passes before Muse claims the offer, the next refresh shows **Waiting for Runner to confirm Muse offer expiry**. A new detector check cannot reopen the offer. Wait for Runner to record the outcome or use **Stop**. Check the original run before sending another request.
+
+An expired offer can leave a reference in the mailbox. The follow-up `assignment.read` rejects an unclaimed offer once the claim deadline passes. A generic HTTP 409 alone does not establish expiry. Check the original run. If Muse already claimed the assignment, check the original receipt and current authority before continuing.
+
+For an ordinary task that cannot wait, open **Properties** and change **Assignee**. If Andrecomp asks to interrupt a run, review it before choosing **Interrupt & assign**. Assignment can start work for the new owner. If the previous worker may still be active or its effects are uncertain, resolve those risks before starting overlapping work. Changing the assignee does not clear a Muse Stop review.
 
 For that warning or **Waiting for Muse connection**, choose **View Muse connection** to check the last contact on the agent’s Runtime page. If the grant is active but checks have stopped, open Muse and check the registered hook’s last execution and any errors. Leave the original message in place. Sending it again creates another request. Use **Stop** if you no longer want the work to start.
 
@@ -162,6 +176,14 @@ notification resumes with its original queue receipt ID. A saved task can
 have a failed `wakeAdmission`. Tell the user which change was saved and
 that the agent did not start. If admission is uncertain, reconcile that request before doing
 anything else. Never use a new turn to repeat a denied or uncertain change.
+
+For a lost assignment response, use `receipt --key` with the original key.
+During a verified Runner handoff, the receipt API can return HTTP 409 with
+`muse_controller_reconnecting`. Wait for reconnection and inspect the same
+receipt again. The v10 and v11 clients show only the HTTP 409 message and
+keep the saved request unchanged. A generic 409 does not prove a handoff
+or authorize a resend. Stop on a 403. Never repeat a command to recover
+its receipt during a handoff.
 
 For corrections, use the assignment's `get_task_history` with the pending
 `commentIds`. Save the returned text in the current continuation before

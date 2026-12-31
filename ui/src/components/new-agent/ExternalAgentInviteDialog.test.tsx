@@ -92,6 +92,7 @@ describe("ExternalAgentInviteDialog hiddenSettings copy", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     host = document.createElement("div");
     document.body.appendChild(host);
   });
@@ -308,8 +309,10 @@ describe("ExternalAgentInviteDialog hiddenSettings copy", () => {
     const resourceUrl = "https://andrecomp.example/mcp/runner";
     mocks.createDotInvite.mockResolvedValue({ agent: { id: "agent-1" } });
     mocks.getDotConnection.mockResolvedValueOnce({ enabled: true, resourceUrl, canConfigureConnection: true, binding: null });
-    mocks.getDotConnection.mockResolvedValue({ enabled: true, resourceUrl, canConfigureConnection: true, binding: { id: "pending-1", status: "pairing" } });
-    mocks.pairDot.mockResolvedValue({ bindingId: "pending-1", pairingCode: "fake-code", expiresAt: new Date(Date.now() + 300_000).toISOString() });
+    const expiresAt = new Date(Date.now() + 300_000).toISOString();
+    mocks.getDotConnection.mockResolvedValue({ enabled: true, resourceUrl, canConfigureConnection: true,
+      binding: { id: "pending-1", status: "pairing", pairingExpiresAt: expiresAt } });
+    mocks.pairDot.mockResolvedValue({ bindingId: "pending-1", pairingCode: "fake-code", expiresAt });
     const client = await renderDialog({ experimental: { enableOpenAiDot: true } });
     Array.from(document.querySelectorAll("button")).find(button => button.textContent?.includes("Your Dot in ChatGPT"))!.click();
     await flushReact();
@@ -778,6 +781,11 @@ describe("ExternalAgentInviteDialog hiddenSettings copy", () => {
     mocks.pairMuse.mockResolvedValueOnce(pairing("initial", 1)).mockResolvedValueOnce(pairing("replacement", 2));
     await renderDialog(options);
     await vi.waitFor(() => expect(copy()).not.toBeNull());
+    const scope = Array.from(document.querySelectorAll("p")).find(p => p.textContent?.includes("Always allow"));
+    expect(scope?.textContent).toMatch(/may cover a parent domain and all its subdomains/);
+    expect(scope?.textContent).toMatch(/accept tasks assigned to this agent in this company without asking again/);
+    expect(scope?.textContent).toContain("Muse tool permissions and Andrecomp approvals still apply");
+    expect(scope?.compareDocumentPosition(copy()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(mocks.pairMuse).toHaveBeenCalledExactlyOnceWith("company-1", "maia", {});
     flushSync(() => root!.unmount());
 
@@ -786,6 +794,7 @@ describe("ExternalAgentInviteDialog hiddenSettings copy", () => {
     await vi.waitFor(() => expect(replace()).toBeDefined());
     expect(mocks.pairMuse).toHaveBeenCalledTimes(1);
     expect(copy()).toBeNull();
+    expect(document.body.textContent).not.toContain("Always allow");
     expect(document.body.textContent).toContain("another tab");
     const next = { ...binding, id: "replacement", generation: 2 };
     mocks.getMuseConnection.mockResolvedValue({ ...connection, binding: next });

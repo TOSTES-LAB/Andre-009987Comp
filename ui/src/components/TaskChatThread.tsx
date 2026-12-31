@@ -4,6 +4,7 @@ import { useProjectChatRecipient } from "@/components/project-chat/project-chat-
 import { isReplyResult } from "@/lib/reply-result";
 import { DuetRunPickup } from "./DuetRunPickup";
 import { DotRunPickup } from "./DotRunPickup";
+import { MuseRunPickup } from "./MuseRunPickup";
 import { compactWorkLabel } from "./task-chat/TaskChatRunnerTimeline";
 import {
   hasIndexedVisibleRunAnswer,
@@ -523,6 +524,7 @@ function resolvedWithoutUserFacingResponse(value: unknown): boolean {
 
 export type TaskChatThreadProps = ComponentProps<typeof IssueChatThread> & {
   issueReviewPolicy?: Issue["reviewPolicy"];
+  issueUpdatedAt?: Date | string;
   conversationMode?: boolean;
   secondaryQueriesReady?: boolean;
   creationActivity?: ActivityEvent[];
@@ -2814,7 +2816,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
               ? andrecompRunnerTimelineItems(unclassifiedTextAsProgress(parsed))
               : parsed,
           );
-          const children = settledRunChildren(runHealth.rest);
+          const children = settledRunChildren(runHealth.rest, Boolean(liveRun));
           const finalResponse = isNativeAndrecompRunnerRun(splitRun)
             ? andrecompRunnerFinalResponse(parsed, { runId: splitRun.id, agentName: splitRun.agentName, allowFallback: false })
             : undefined;
@@ -3245,13 +3247,31 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
         {externalProvider === "muse" && queuedExternalChat && (
           <span className="text-xs text-muted-foreground">Andrecomp queued your message. No need to resend it.</span>
         )}
-        {externalProvider === "muse" && delayedExternalPickup && (
+        {queuedMuseConnection && liveRun?.execution?.cause === "muse_receiver_wait" && (
+          <span className="text-xs text-muted-foreground">
+            Andrecomp hasn’t offered this request to Muse yet. Check the connection for details.
+          </span>
+        )}
+        {queuedMuseConnection && liveRun?.execution?.cause === "muse_receiver_wait" && liveRun.execution.museDetectorOverdue
+          && liveRun.execution.phase === "queued" && liveRun.status === "queued" && !liveRun.startedAt
+          && !conversationMode && issueStatus === "todo" && !stopPending && props.stoppingRunId !== liveRun.id
+          && connectionStatus === "online" && companyId && issueId && currentUserId
+          && (!liveRun.issueId || liveRun.issueId === issueId) && liveRun.agentId === tailAgent.id
+          && issueAssigneeAgentId === tailAgent.id && tailAgent.companyId === companyId && (
+          <MuseRunPickup companyId={companyId} issueId={issueId} agentId={tailAgent.id}
+            agentName={tailAgent.name} runId={liveRun.id} userId={currentUserId}
+            agentStatus={tailAgent.status} agentUpdatedAtMs={toMs(tailAgent.updatedAt)}
+            issueUpdatedAtMs={toMs(props.issueUpdatedAt)} />
+        )}
+        {externalProvider === "muse" && delayedExternalPickup && !stopPending && props.stoppingRunId !== liveRun?.id && (
           <span className="text-xs text-muted-foreground">
             {museOfferHeld ? "Check the notice in " : "Muse has not accepted this assignment yet. Check "}
             <a href="https://muse.ai" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
               Muse’s main chat
             </a>
             {museOfferHeld ? ". To cancel this assignment, use Stop in Andrecomp." : " for a request or safety notice."}
+            {!museOfferHeld && liveRun?.execution?.cause === "muse_receiver_wait" && !conversationMode
+              && connectionStatus === "online" && <> If there’s no notice, ask Muse to run <code>pickup --brief</code> with the paired Andrecomp client and review this task before accepting.</>}
           </span>
         )}
         {externalProvider === "openai_dot" && delayedExternalPickup && conversationMode && connectionStatus === "online" && !stopPending
@@ -3757,7 +3777,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
   const awaitsFirstSign = conversationMode === true && (Boolean(liveRun) || optimisticRunnerStartup)
     && !showsOwnChatProgress(tailAgent) && (tailMessagedTasks.length === 0 || tailTimelineAnchors.length > 0);
   const handleCancelRun = useMemo(() => {
-    if (!onCancelRun || (!liveRun && !optimisticRunnerStartup)) return undefined;
+    if (!onCancelRun || liveRun?.execution?.canStop === false || (!liveRun && !optimisticRunnerStartup)) return undefined;
     return async () => {
       const targetedAttemptId = submissionAttemptId;
       await onCancelRun();
