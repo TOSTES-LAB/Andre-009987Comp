@@ -2,9 +2,9 @@ import { budgetServiceInTransaction } from "../../services/budgets.js";
 import { renderAgentChatDirective } from "../../services/agent-conversations.js";
 import { recordMuseHandoff } from "../../services/muse-handoff-timing.js";
 import { publishLiveEvent } from "../../services/live-events.js";
-import { museStopHold, notifyWaitingMuseRuns } from "./muse-dispatch.js";
+import { museDetectorCheckOverdue, museStopHold, notifyWaitingMuseRuns } from "./muse-dispatch.js";
 import { fitsMuseOfferResponse, heldMuseOffer, oversizedMuseOffer, previousMuseOffer, repeatedMuseRead } from "./muse-offer-delivery.js";
-import { pendingMuseTerminalAssignmentCondition, releaseCommittedMuseResult } from "./muse-terminal-settlement.js";
+import { pendingMuseTerminalAssignmentCondition, releaseCommittedMuseResult, releaseSettledMuseWorker } from "./muse-terminal-settlement.js";
 import { DIRECT_CHAT_INSTRUCTIONS, isDirectOperatorChatMessage } from "./direct-chat.js";
 import { DELIVERY_QUEUES, notifyDeliveryWork } from "../../services/delivery-work-notifications.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -314,7 +314,7 @@ function createMuseBroker(db:Db, publicOrigin?: LiveOrigin<string | undefined>) 
       if (!fitsMuseOfferResponse(result)) return;
       if (current.b.clientVersion === MUSE_TASK_ACCESS_CLIENT_VERSION) {
         const delivery = await nativeBroker.museOfferDelivery(s, current.a, { kind: "present" });
-        if (delivery !== "presented") return { ...page, ...(delivery === "held" ? heldMuseOffer : previousMuseOffer) };
+        if (delivery !== "presented") return { ...page, ...(delivery === "held" ? heldMuseOffer : repeatedMuseRead(a)) };
       }
       recordMuseHandoff("inline", item.references.runId, item.createdAt, item.signalAttempt);
       return result;
@@ -535,7 +535,7 @@ function createMuseBroker(db:Db, publicOrigin?: LiveOrigin<string | undefined>) 
               await tx.update(assignments).set({finalizedAt:run.finishedAt}).where(eq(assignments.id,a.id));
             const [unknown]=await tx.select({id:operations.id}).from(operations).where(and(eq(operations.assignmentId,a.id),inArray(operations.status,["unknown","dispatched","pending"]))).limit(1);
             if(run.status!=="succeeded"||unknown) {await fence(tx,b,"run_terminal_after_result",a.id);continue;}
-            if(!unknown&&run.status==="succeeded")await tx.update(holds).set({workerUnknown:false,releasedAt:new Date(),updatedAt:new Date()}).where(and(eq(holds.provider,"muse"),eq(holds.assignmentId,a.id),eq(holds.nativeEffectsUnknown,false),isNull(holds.releasedAt)));
+            await releaseSettledMuseWorker(tx, b, a);
           } else if(["offered","claimed","accepted"].includes(a.status)) await fence(tx,b,"run_terminal",a.id);
         }
       }));
@@ -699,8 +699,8 @@ function createMuseBroker(db:Db, publicOrigin?: LiveOrigin<string | undefined>) 
               kind: fitsMuseOfferResponse(result) ? "present" : "oversized",
             });
             if (delivery === "offer_too_large") return oversizedMuseOffer;
-            if (delivery !== "presented") return { ...(delivery === "held" ? heldMuseOffer : repeatedMuseRead),
-              assignmentId: current.a.id, revision: current.a.revision };
+            if (delivery === "held") return { ...heldMuseOffer, assignmentId: current.a.id, revision: current.a.revision };
+            if (delivery !== "presented") return repeatedMuseRead(current.a);
           }
           recordMuseHandoff("read", current.a.runId, current.a.offeredAt);
         }
@@ -730,10 +730,15 @@ function createMuseBroker(db:Db, publicOrigin?: LiveOrigin<string | undefined>) 
           ? await db.transaction(tx => withExternalAdmissionGuard(tx, b.companyId, b.agentId, () => readStatus(tx, q.clientVersion)))
           : await readStatus(db);
         const backgroundReplyVerified = current.binding.verifiedReplyAt !== null;
-        const setupComplete = backgroundReplyVerified && current.binding.status === "ready" && current.stopId === null
+        const contact = current.binding.receiverContactAt;
+        const detectorContact = !contact ? "missing" : museDetectorCheckOverdue(contact, Date.now()) ? "overdue" : "recent";
+        const otherwiseReady = backgroundReplyVerified && current.binding.status === "ready" && current.stopId === null
           && current.agent.lifecycleState === "ready" && current.agent.status !== "paused" && current.agent.noLifecycleHolds;
         return { companyId:b.companyId, agentId:b.agentId, bindingId:b.id, generation:b.generation,
-          authorizingUserId:b.operatorId, backgroundReplyVerified, setupComplete,
+          authorizingUserId:b.operatorId, backgroundReplyVerified, detectorContact, setupComplete: otherwiseReady && detectorContact === "recent",
+          ...(otherwiseReady && detectorContact === "overdue" ? {
+            instructions: "No recent Muse detector check. New work may wait. Ask the operator to check the existing detector's last run and errors in Muse. Leave queued requests in place. Check status after contact resumes. Do not replay the challenge.",
+          } : {}),
           supportedClientVersions: MUSE_SUPPORTED_CLIENT_VERSIONS,
           idleOperations: q.clientVersion === MUSE_TASK_ACCESS_CLIENT_VERSION
             ? MUSE_TASK_ACCESS_OPERATIONS : MUSE_IDLE_OPERATIONS,
@@ -757,12 +762,24 @@ function createMuseBroker(db:Db, publicOrigin?: LiveOrigin<string | undefined>) 
         if (!item) return page;
         recordMuseHandoff("mailbox", item.references.runId, item.createdAt, item.signalAttempt);
         if (item.assignmentId && item.references.offerPresented === true && !page.items.some(row => row.kind === "authority_revoked")) {
-          const [pending] = await db.select({ id: assignments.id }).from(assignments).where(and(
+          const [pending] = await db.select({
+            id: assignments.id, revision: assignments.revision, runId: assignments.runId, references: mailbox.references,
+          }).from(assignments).innerJoin(mailbox, and(
+            eq(mailbox.id, item.id), eq(mailbox.kind, "assignment"), eq(mailbox.assignmentId, assignments.id),
+            eq(mailbox.companyId, assignments.companyId), eq(mailbox.bindingId, assignments.bindingId),
+            eq(mailbox.bindingGeneration, assignments.bindingGeneration),
+          )).where(and(
             eq(assignments.companyId, s.companyId), eq(assignments.agentId, s.agentId),
             eq(assignments.bindingId, s.bindingId), eq(assignments.bindingGeneration, s.generation),
-            eq(assignments.id, item.assignmentId), eq(assignments.status, "offered"), isNull(assignments.claimedAt),
+            eq(assignments.id, item.assignmentId), eq(assignments.status, "offered"), isNull(assignments.claimedAt), isNull(assignments.nativeAcceptedAt),
             gt(assignments.acceptBy, new Date()), gt(assignments.expiresAt, new Date())));
-          if (pending) return { ...page, ...(item.references.offerHeld === true ? heldMuseOffer : previousMuseOffer) };
+          if (pending) {
+            if (item.references.offerHeld === true || pending.references.offerHeld === true) return { ...page, ...heldMuseOffer };
+            if (b.clientVersion !== MUSE_TASK_ACCESS_CLIENT_VERSION || item.companyId !== s.companyId ||
+                ![item.references, pending.references].every(ref => ref.offerPresented === true && ref.assignmentId === pending.id &&
+                  ref.revision === pending.revision && ref.runId === pending.runId)) return { ...page, ...previousMuseOffer };
+            return { ...page, ...repeatedMuseRead(pending) };
+          }
         }
         if (!q.includeOffer || page.items.length > 2 || page.nextCursor !== item.id) return page;
         const prior = page.items.length === 2 ? page.items[0] : undefined;

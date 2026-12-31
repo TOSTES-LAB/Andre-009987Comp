@@ -104,8 +104,16 @@ Dot is enabled, even when the general Runner option is off.
 
 ## Pick up a delayed Andrecomp chat
 
-If your Andrecomp chat is still waiting for Dot after 30 seconds, the pairing
-operator can choose **Copy Dot pickup prompt** while the offer remains active.
+If your Andrecomp chat is still waiting for Dot after 30 seconds, open your
+Dot conversation in [ChatGPT](https://chatgpt.com/) first. Dot may have asked
+for approval to read a task or document. A verified connection confirms event
+delivery. Dot can still require a separate decision for the requested read.
+Check the task, action and destination against the current request. If you
+approve it, wait for the reply in Andrecomp. If the assignment expired or you
+stopped it, leave the old approval request unanswered.
+
+If there is no pending decision and the offer is still active, the pairing
+operator can choose **Copy Dot pickup prompt**.
 Paste it into the Dot conversation that already has your Andrecomp connection.
 Dot checks that connection, drains the mailbox and explicitly accepts only the
 matching live offer. The original chat gets the reply. You can still use
@@ -176,18 +184,27 @@ and reply instructions before the message and tool catalog. This identifies
 the verified sender and the same chat as the reply destination. It does
 not grant access to other tasks or replace required approvals.
 `currentMessage`, when present, is the
-exact message already present in the prepared assignment text. The offer
-lists `search_tasks`, `get_task`, `list_task_documents`, and `read_task_document`
-first when available, followed by its other reply, control, and skill tools.
-After explicit acceptance, Dot can
-look up a task identifier with `search_tasks` and read its saved report
-without a second catalog read. Search can return similar identifiers.
-Use only the exact match's `id` as `taskId`. For an explicitly requested
-document, use `read_task_document` with the task ID and document key.
-If the key is unclear, use `list_task_documents` for that task first.
+exact message already present in the prepared assignment text. For an
+eligible offer with that exact message, Dot gets the complete prepared
+context, including history and instructions, with a smaller initial tool
+catalog. The offer lists `search_tasks`, `get_task`,
+`list_task_documents`, and `read_task_document` first when available,
+followed by read tools for context, history, identity, instructions, and
+saved results. Without a verified exact message, the offer keeps its full
+available catalog.
+After explicit acceptance, pass a supplied exact task identifier such as
+`ACME-42` directly to `get_task` without searching when the offered schema
+accepts it. For `read_task_document`, do the same when the schema accepts the
+identifier and the document key is known. Both tools also accept UUIDs and
+enforce task permissions. Use `search_tasks` to find an unknown identifier or
+resolve a missing UUID for a lookup that requires one. To resolve a UUID from
+an exact identifier, use only the matching task's `id`. If the document key is
+unclear, use `list_task_documents` with the task UUID first.
 For an operation in `deferredToolIds`,
 call `andrecomp_dot_read` once after acceptance with the same `assignmentId`
-to get the full catalog. The read preserves the original permissions.
+to get the full catalog. This includes approvals, skills, progress,
+human input, and separate report or block tools for clients that use the
+two-call completion path. The read preserves the original permissions.
 
 Dot invokes catalogued tools through `andrecomp_dot_tool`. Every operation uses
 a UUID request ID. A pending response is reconciled with

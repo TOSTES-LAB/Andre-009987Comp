@@ -192,6 +192,16 @@ describe("durable Dot Runner integration (part 2)", () => {
         .where(and(eq(issueComments.issueId, issueId), eq(issueComments.createdByRunId, assignment.runId))))
         .toEqual([{ body: answer }]);
       expect(await status(finishRequestId)).toMatchObject({ status: "completed" });
+      const spans = await db.select({ payload: heartbeatRunEvents.payload }).from(heartbeatRunEvents).where(and(
+        eq(heartbeatRunEvents.runId, assignment.runId), eq(heartbeatRunEvents.eventType, "run.performance.span"),
+        sql`${heartbeatRunEvents.payload}->>'span' = 'runner.turn.submit'`,
+      ));
+      expect(spans).toHaveLength(1);
+      const timing = spans[0]!.payload!;
+      for (const field of ["sessionAdmissionMs", "initialSnapshotMs", "initialCheckpointMs",
+        "checkpointToInputsMs", "firstTurnInputsMs", "sessionAppendMs", "dispatchAppendMs"]) {
+        expect(timing[field]).toBeGreaterThanOrEqual(0);
+      }
     } finally { await close(); }
   }, 30_000);
 
@@ -1035,6 +1045,7 @@ describe("durable Dot Runner integration (part 2)", () => {
       expect(full.instructions).toEqual(assignment.projection.instructions);
       expect(full.instructions).toContain("then submit the same structured result with andrecomp_grok_finish");
       expect(JSON.parse(work.text).completionContract).toEqual(JSON.parse(String(assignment.projection.text)).completionContract);
+      expect(JSON.parse(work.text).task.prompt.split(prompt)).toHaveLength(2);
       expect(Buffer.byteLength(JSON.stringify(work))).toBeLessThan(13_000);
       expect(work.completionInstructions).toContain("andrecomp_grok_accept_and_reply");
       expect(work.completionInstructions).toContain("no other actions");

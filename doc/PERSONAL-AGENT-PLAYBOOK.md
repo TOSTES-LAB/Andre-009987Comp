@@ -83,6 +83,18 @@ can call the direct tools immediately after setup. For delegated work, use
 `andrecomp_duet_request_work` on an eligible assigned task or
 `andrecomp_duet_request_turn` with a stable request ID for a new intake.
 
+To start a new session, send `/new` by itself in your paired Andrecomp chat.
+Andrecomp processes the command locally when it reaches the front of the
+queue. If a turn is active, the reset waits for it to finish. Its reply
+stays in the transcript even if it arrives after the command. Andrecomp
+excludes that turn's replies, decisions and document revisions from the
+history it sends automatically for the new session. You can still open
+the saved work. The command does not clear Claude Duet's own conversation.
+
+Send your next message in Andrecomp and copy the pickup prompt for it. If you
+replace the connection while a reset is waiting, Andrecomp cancels that
+reset. Send a fresh `/new` to start a session on the new connection.
+
 For a Andrecomp message or assignment, select **Copy pickup prompt** below
 the current turn in the chat or task. If several turns are waiting, check
 the queue position and **View run** link first. If copying fails, select and

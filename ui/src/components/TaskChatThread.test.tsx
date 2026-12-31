@@ -2366,10 +2366,15 @@ describe("TaskChatThread runtime transcript selection", () => {
     renderThread({ ...props, activeRun });
     await vi.waitFor(() => expect(copy()).not.toBeNull());
 
+    const approvalLink = () => container.querySelector<HTMLAnchorElement>('a[href="https://chatgpt.com/"]');
+    expect(approvalLink()?.textContent).toBe("ChatGPT");
+    expect(approvalLink()?.parentElement?.textContent).toContain("Check your Dot conversation in ChatGPT for an approval request");
+    expect(approvalLink()?.rel).toContain("noreferrer");
     readConnection.mockResolvedValueOnce({ ...connection, binding: { ...binding, pickupOffer: undefined } });
     await act(async () => { copy()!.click(); });
     expect(readConnection).toHaveBeenCalledTimes(2);
     expect(write).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(approvalLink()).toBeNull());
     expect(document.body.querySelector('[aria-label="Setup prompt"]')).toBeNull();
     await refreshPickup();
     expect(copy()).not.toBeNull();
@@ -2416,11 +2421,13 @@ describe("TaskChatThread runtime transcript selection", () => {
     session.mockReturnValue({ userId: "other-person", current: true, settled: true, failed: false, updatedAt: 0, bootstrap: undefined });
     renderThread({ ...props, activeRun });
     expect(copy()).toBeNull();
+    expect(approvalLink()).toBeNull();
     session.mockReturnValue({ userId: "operator", current: true, settled: true, failed: false, updatedAt: 0, bootstrap: undefined });
     renderThread({ ...props, activeRun });
     await vi.waitFor(() => expect(copy()).not.toBeNull());
     renderThread({ ...props, activeRun: { ...run, execution: { ...execution, phase: "working", label: "Working" } } });
     expect(copy()).toBeNull();
+    expect(approvalLink()).toBeNull();
     expect(write).toHaveBeenCalledTimes(2);
 
     queryClient.setQueryDefaults(["dot-chat-pickup"], { retry: 1, retryDelay: 30_000 });
@@ -2543,6 +2550,10 @@ describe("TaskChatThread runtime transcript selection", () => {
     expect(container.textContent).toContain("2 of 2 in line");
     for (const button of buttons()) await act(async () => { button.click(); });
     expect(write.mock.calls.map(([prompt]) => prompt.match(/Only work on run ([\w-]+)/)?.[1])).toEqual(["queued-1", "queued-2"]);
+    render(<Thread key="reload" {...props} stoppingRunId="queued-2" />);
+    expect(buttons()).toHaveLength(1);
+    expect(container.textContent).toContain("1 of 2 in line");
+    expect(container.textContent).not.toContain("2 of 2 in line");
     render(<Thread key="reload" {...props} liveRuns={[queued(2)]} activeRun={queued(2)} />);
     expect(buttons()).toHaveLength(1);
     const blocked = queued(1);
@@ -5853,6 +5864,74 @@ describe.each([true, false])("Unanswered question history (conversationMode=%s)"
     expect(props.onSubmitInteractionAnswers).toHaveBeenCalledWith(old, [{ questionId: "old-question", optionIds: ["yes"] }]);
   });
 
+  it.each([
+    { name: "that wakes the agent", policy: "wake_assignee", issueId: "issue-1", shows: true },
+    { name: "that wakes nobody", policy: "none", issueId: "issue-1", shows: false },
+    { name: "for another task", policy: "wake_assignee", issueId: "issue-2", shows: false },
+  ] as const)("shows the agent's row together with the receipt of an answer $name", async ({ policy, issueId, shows }) => {
+    const question = { ...newer, issueId, continuationPolicy: policy } as IssueThreadInteraction;
+    let respond!: () => void;
+    const onSubmit = vi.fn(() => new Promise<void>(resolve => { respond = resolve; }));
+    const agent = { id: "agent-1", name: "Assistant", status: "idle" } as Agent;
+    const show = (interaction: IssueThreadInteraction, extra = {}) => render(<TaskChatThread {...props} comments={[]}
+      interactions={[interaction]} onSubmitInteractionAnswers={onSubmit} agentMap={new Map([[agent.id, agent]])}
+      issueAssigneeAgentId={agent.id} currentAssigneeValue={`agent:${agent.id}`} issueStatus="in_progress" {...extra} />);
+    const row = () => container.querySelector('[data-testid="task-chat-live-transcript"]') !== null;
+    show(question);
+    await click("Yes");
+    await click("Submit answers");
+    // Not saved yet: nothing in the thread moves.
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(row()).toBe(false);
+    // The live update arrives before the response.
+    const answered = { ...question, status: "answered", resolvedAt: new Date("2026-08-15T12:06:00Z"),
+      result: { version: 1, answers: [{ questionId: "new-question", optionIds: ["yes"] }], summaryMarkdown: null } } as IssueThreadInteraction;
+    show(answered);
+    expect(row()).toBe(shows);
+    await act(async () => { respond(); });
+    expect(row()).toBe(shows);
+    // A run that finished before the page saw it live ends the row.
+    show(answered, {
+      comments: [{ id: "interaction-response:new", companyId: "company-1", issueId, authorType: "user", authorAgentId: null,
+        authorUserId: "user-board", body: "Yes", presentation: null, metadata: null, consumedByRunId: "answer-run",
+        createdAt: answered.resolvedAt, updatedAt: answered.resolvedAt }],
+      linkedRuns: [{ runId: "answer-run", status: "succeeded", agentId: agent.id, agentName: agent.name, adapterType: "process",
+        createdAt: "2026-08-15T12:06:01Z", startedAt: "2026-08-15T12:06:01Z", finishedAt: "2026-08-15T12:06:02Z" }],
+    });
+    expect(container.textContent).not.toContain("Getting ready");
+  });
+
+  it("ends the agent's row and says so when the saved answer never reaches the agent", async () => {
+    const question = { ...newer, continuationPolicy: "wake_assignee" } as IssueThreadInteraction;
+    const answered = { ...question, status: "answered", resolvedAt: new Date("2026-08-15T12:06:00Z"),
+      result: { version: 1, answers: [{ questionId: "new-question", optionIds: ["yes"] }], summaryMarkdown: null } } as IssueThreadInteraction;
+    const receipt = { id: "interaction-response:new", companyId: "company-1", issueId: "issue-1", authorType: "user" as const, authorAgentId: null,
+      authorUserId: "user-board", body: "Yes", presentation: null, metadata: null, consumedByRunId: null,
+      createdAt: new Date("2026-08-15T12:06:00Z"), updatedAt: new Date("2026-08-15T12:06:00Z") };
+    const show = (interaction: IssueThreadInteraction, comments: import("@/lib/issue-chat-messages").IssueChatComment[]) => render(<TaskChatThread {...props}
+      comments={comments} interactions={[interaction]} onSubmitInteractionAnswers={async () => {}}
+      issueAssigneeAgentId="agent-1" issueStatus="in_progress" />);
+    const row = () => container.querySelector('[data-testid="task-chat-live-transcript"]') !== null;
+    show(question, []);
+    await click("Yes");
+    await click("Submit answers");
+    show(answered, [receipt]);
+    expect(row()).toBe(true);
+    expect(container.textContent).not.toContain("did not reach the agent");
+    show(answered, [{ ...receipt, deliveryFailed: true }]);
+    expect(row()).toBe(false);
+    expect(container.textContent).toContain("did not reach the agent");
+  });
+
+  it("does not show the agent's row when the answer could not be saved", async () => {
+    render(<TaskChatThread {...props} comments={[]} interactions={[newer]} issueAssigneeAgentId="agent-1" issueStatus="in_progress"
+      onSubmitInteractionAnswers={async () => { throw new Error("offline"); }} />);
+    await click("Yes");
+    await click("Submit answers");
+    expect(container.querySelector('[data-testid="task-chat-live-transcript"]')).toBeNull();
+    expect(takeover()?.textContent).toContain("offline");
+  });
+
   it("unfolds the docked question when its row is clicked again, and keeps the chosen answer", async () => {
     render(<TaskChatThread {...props} comments={movedOn} interactions={[old]} />);
     const row = () => container.querySelector<HTMLButtonElement>('[data-testid="task-chat-unanswered-question"]')!;
@@ -8284,6 +8363,71 @@ describe("TaskChatThread live transcript", () => {
       ).toBeNull();
     },
   );
+
+  it.each([
+    ["openai_dot", "Dot"],
+    ["grok_bot", "Grok Bot"],
+    ["muse", "Muse"],
+    ["claude_duet", "Claude Duet"],
+  ] as const)("explains an expired %s pickup and links to that run during recovery", (pickupExpiredFor, name) => {
+    const runId = "missed-pickup";
+    const execution: ExecutionProjection = {
+      phase: "recovery_needed", label: "Stopped", cause: "provider_effect_inventory_unavailable", canStop: false, pickupExpiredFor,
+      lastConfirmedActivityAt: null, retryAt: null, attempt: 1, maxAttempts: 3, recoveryOwner: null,
+      nextAction: null, permittedActions: ["inspect_run"], predecessorRunId: null, successorRunId: null,
+    };
+    const run = {
+      runId, runtimeMode: "native" as const, status: "failed", agentId: "agent", adapterType: "andrecomp_runner",
+      createdAt: "2026-12-01T10:00:00Z", startedAt: "2026-12-01T10:00:00Z", finishedAt: "2026-12-01T10:10:05Z",
+      errorCode: "native_provider_terminal_failed", error: null, resultJson: null, execution,
+    };
+    const props = {
+      issueId: "chat", issueStatus: "blocked", issueAssigneeAgentId: "agent", conversationMode: true,
+      comments: [], onAdd: async () => {}, onCancelRun: vi.fn(), onRetryFailedRun: vi.fn(),
+      // The agent can change providers after the assignment expired.
+      agentMap: new Map([["agent", grokRunnerAgent("agent")]]),
+      linkedRuns: [run],
+      interruption: { state: "failed" as const, responsibility: "system" as const, userAction: null, canRetry: false,
+        intentId: null, nextRetryAt: null, observedRunId: runId, observedRunStatus: "failed", sourceRunIds: [runId] },
+    };
+    nativeTranscriptState.transcriptByRun.set(runId, [
+      { kind: "run_terminal", ts: run.finishedAt, turnState: "failed", runState: "failed", disposition: "blocked" },
+    ]);
+    renderThread(props);
+    expect(container.textContent).toContain("Failed after 10m 5s");
+    expect(container.textContent).toContain(`This assignment expired before ${name} accepted it.`);
+    expect(container.querySelector('a[href="/agents/my-grok/runs/missed-pickup"]')?.textContent).toBe("View run");
+    const runtime = container.querySelector('a[href="/agents/my-grok/runtime"]');
+    if (pickupExpiredFor === "claude_duet") {
+      expect(runtime).toBeNull();
+      expect(container.textContent).toContain("new assignment");
+      expect(container.textContent).toContain("fresh pickup prompt");
+    } else {
+      expect(runtime?.textContent).toBe("Runtime settings");
+    }
+    expect(container.textContent).not.toMatch(/native_provider|Try again|Copy .*pickup prompt/);
+    expect(container.querySelector('[data-testid="task-chat-composer-stop"]')).toBeNull();
+    // Older recovery notices were saved without a recoveryResponsibility.
+    renderThread({ ...props, comments: [{
+      id: "recovery-after-expiry", issueId: "chat", companyId: "company", authorType: "system",
+      authorAgentId: null, authorUserId: null, metadata: null,
+      body: "Andrecomp retried continuation, but it still has no live execution path.",
+      presentation: { kind: "system_notice", title: "No live execution path", tone: "danger", detailsDefaultOpen: false },
+      createdAt: new Date("2026-12-01T10:10:06Z"), updatedAt: new Date("2026-12-01T10:10:06Z"),
+    }] });
+    expect(container.textContent).toContain("No live execution path");
+    expect(container.textContent).toContain(`This assignment expired before ${name} accepted it.`);
+    expect(container.querySelector('a[href="/agents/my-grok/runs/missed-pickup"]')?.textContent).toBe("View run");
+    expect(container.textContent).not.toContain("Try again");
+    renderThread({ ...props, agentMap: undefined, interruption: null });
+    expect(container.querySelector('a[href="/agents/agent/runs/missed-pickup"]')?.textContent).toBe("View run");
+    expect(container.textContent).not.toContain("Try again");
+    renderThread({ ...props, linkedRuns: [{ ...run, execution: { ...execution, pickupExpiredFor: undefined },
+      error: "Private provider text: assignment expired" }] });
+    expect(container.textContent).not.toMatch(/assignment expired|Private provider text|Runtime settings/);
+    renderThread({ ...props, issueStatus: "done" });
+    expect(container.textContent).not.toContain("This assignment expired");
+  });
 
   it("rechecks temporary recovery once without inventing a new run for the saved failure", async () => {
     vi.useFakeTimers();

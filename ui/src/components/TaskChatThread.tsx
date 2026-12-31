@@ -264,6 +264,7 @@ const EMPTY_WORK_PRODUCTS: NonNullable<TaskChatThreadProps["workProducts"]> = []
 const EMPTY_ATTACHMENTS: NonNullable<TaskChatThreadProps["attachments"]> = [];
 const EMPTY_BLOCKED_BY: NonNullable<TaskChatThreadProps["blockedBy"]> = [];
 const COMPACT_RUN_LOG_READ_LIMIT_BYTES = 32_000;
+const PICKUP_PROVIDER_NAMES = { openai_dot: "Dot", grok_bot: "Grok Bot", muse: "Muse", claude_duet: "Claude Duet" };
 
 /** Mirrors task-interruption-presentation.ts: a swarm-route failure needs the person when Antigravity says so. */
 function swarmFailureNeedsAction(resultJson: Record<string, unknown> | null | undefined): boolean {
@@ -2349,8 +2350,15 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
           : undefined;
         const finishedAt =
           meta?.finishedAt ?? meta?.startedAt ?? meta?.createdAt;
+        const provider = source.status === "failed" ? meta?.execution?.pickupExpiredFor : null;
+        const agentRef = runAgent ? encodeURIComponent(agentRouteRef(runAgent))
+          : (credentialAccess || provider) && meta?.agentId ? encodeURIComponent(meta.agentId) : undefined;
+        const expiredPickup = provider && Object.hasOwn(PICKUP_PROVIDER_NAMES, provider) && agentRef ? {
+          providerName: PICKUP_PROVIDER_NAMES[provider],
+          runtimeHref: provider === "claude_duet" ? null : agentDetailHref(agentRef, "runtime"),
+        } : undefined;
         const diskFullBesideInterruption = Boolean(props.interruption) && code === "sandbox_disk_full" && source.status === "failed";
-        if (!historical && (!props.interruption || credentialAccess || diskFullBesideInterruption ||
+        if (!historical && (!props.interruption || credentialAccess || expiredPickup || diskFullBesideInterruption ||
             (props.interruption.responsibility === "user" &&
               ["native_provider_model_rejected", "native_provider_approval_required"].includes(code)))) entriesWithFailures.push({
           ms: toMs(finishedAt),
@@ -2369,16 +2377,13 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
             retryable: code !== "native_session_cleanup_quarantined" && !diskFullBesideInterruption &&
               !(code === "antigravity_swarm_unavailable" && swarmFailureNeedsAction(meta?.resultJson)),
             ...(credentialAccess ? { credentialAccess, retryable: false } : {}),
+            ...(expiredPickup ? { expiredPickup, retryable: false } : {}),
             collapsible: true,
             runId: source.id,
             createdAtIso: finishedAt
               ? new Date(finishedAt).toISOString()
               : undefined,
-            runHref: runAgent
-              ? `/agents/${encodeURIComponent(runAgent.urlKey)}/runs/${encodeURIComponent(source.id)}`
-              : credentialAccess && meta?.agentId
-                ? `/agents/${encodeURIComponent(meta.agentId)}/runs/${encodeURIComponent(source.id)}`
-                : undefined,
+            runHref: agentRef ? `/agents/${agentRef}/runs/${encodeURIComponent(source.id)}` : undefined,
           },
         });
       }
@@ -3225,7 +3230,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
     && (liveRun?.execution?.cause === "muse_receiver_wait" || liveRun?.execution?.cause === "muse_stop_wait");
   const queuedExternalChat = conversationMode && tailStatus === "queued" && !queuedMuseConnection
     && (externalProvider === "grok_bot" || externalProvider === "muse");
-  const providerLabel = externalProvider === "openai_dot" ? "Dot" : externalProvider === "muse" ? "Muse" : "Grok Bot";
+  const providerLabel = externalProvider && PICKUP_PROVIDER_NAMES[externalProvider];
   const waitAction = tailAgent && (delayedExternalPickup || queuedMuseConnection || queuedExternalChat || workingGrok)
     && !aiConnectionRouterBindingSchema.safeParse(tailAgent.runtimeConfig?.aiConnection).success
     ? <>
@@ -3615,6 +3620,29 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
     },
     [beginSubmission, rejectSubmission, onAdd, pendingComposerInputs, selectedPendingInput, dismissInput, agentMap, takeoverMode, issueReviewPolicy],
   );
+  // An answer that wakes the agent shows the agent's row in the same update as
+  // its receipt, so the thread moves once and not again when the run arrives.
+  const [answeringInteractionId, setAnsweringInteractionId] = useState<string | null>(null);
+  const handleSubmitInteractionAnswers = useMemo(() => {
+    if (!onSubmitInteractionAnswers) return undefined;
+    return async (...args: Parameters<typeof onSubmitInteractionAnswers>) => {
+      const { id, issueId: answeredIssueId, continuationPolicy } = args[0];
+      if (answeredIssueId === issueId && continuationPolicy === "wake_assignee") setAnsweringInteractionId(id);
+      try {
+        await onSubmitInteractionAnswers(...args);
+      } catch (error) {
+        setAnsweringInteractionId(current => current === id ? null : current);
+        throw error;
+      }
+    };
+  }, [issueId, onSubmitInteractionAnswers]);
+  useLayoutEffect(() => {
+    if (!answeringInteractionId) return;
+    const status = interactions?.find(interaction => interaction.id === answeringInteractionId)?.status;
+    if (!status || status === "pending") return;
+    if (status === "answered") beginSubmission(`interaction-response:${answeringInteractionId}`);
+    setAnsweringInteractionId(null);
+  }, [answeringInteractionId, beginSubmission, interactions]);
   // A message an MCP Apps view proposed, sent only after the viewer clicked
   // Send, through the same path as a typed message.
   const sendMcpAppMessage = useCallback(
@@ -3861,7 +3889,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
           userProfileMap={userProfileMap}
           onAcceptInteraction={onAcceptInteraction}
           onRejectInteraction={onRejectInteraction}
-          onSubmitInteractionAnswers={onSubmitInteractionAnswers}
+          onSubmitInteractionAnswers={handleSubmitInteractionAnswers}
           onCancelInteraction={onCancelInteraction}
           onSubmitInteractionVerdicts={onSubmitInteractionVerdicts}
           onSubmitInteractionDecision={onSubmitInteractionDecision}
@@ -3882,7 +3910,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
       userProfileMap,
       onAcceptInteraction,
       onRejectInteraction,
-      onSubmitInteractionAnswers,
+      handleSubmitInteractionAnswers,
       onCancelInteraction,
       onSubmitInteractionVerdicts,
       onSubmitInteractionDecision,
@@ -3954,7 +3982,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
           userProfileMap={userProfileMap}
           onAcceptInteraction={handleTakeoverAcceptInteraction}
           onRejectInteraction={handleTakeoverRejectInteraction}
-          onSubmitInteractionAnswers={onSubmitInteractionAnswers}
+          onSubmitInteractionAnswers={handleSubmitInteractionAnswers}
           onSubmitInteractionVerdicts={onSubmitInteractionVerdicts}
           onSubmitInteractionDecision={onSubmitInteractionDecision}
           onAcceptRoutineTemplateOffer={onAcceptRoutineTemplateOffer}
@@ -4651,7 +4679,7 @@ export function TaskChatThread(threadProps: TaskChatThreadProps) {
                                   </TaskChatShimmerScope>
                                 </div>
                               ) : null}
-                              {liveRun && <DuetRunPickup activeRun={liveRun} liveRuns={liveRuns} agentMap={agentMap} />}
+                              {liveRun && <DuetRunPickup activeRun={liveRun} liveRuns={liveRuns} agentMap={agentMap} stoppingRunId={props.stoppingRunId} />}
                               {tailStartedTasks.length || tailMessagedTasks.length
                                 ? <StartedTaskRows tasks={tailStartedTasks} messaged={tailMessagedTasks} /> : null}
                               {tailTaskCreationItems.map(item => item.kind === "interaction" ? (

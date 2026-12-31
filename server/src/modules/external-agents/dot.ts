@@ -38,7 +38,7 @@ import type { heartbeatService } from "../../services/heartbeat.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DOT_AGENT_TOOL_GUIDANCE, GROK_BOT_AGENT_TOOL_GUIDANCE, setAgentAvatarSchema, type SetAgentAvatarInput } from "@andrecomp/shared";
+import { DOT_AGENT_TOOL_GUIDANCE, GROK_BOT_AGENT_TOOL_GUIDANCE, ISSUE_REFERENCE_IDENTIFIER_RE, setAgentAvatarSchema, type SetAgentAvatarInput } from "@andrecomp/shared";
 import { setAgentProfileAvatar } from "../../services/agent-profile-avatar.js";
 import {
   acknowledgeExternalChatFeedback, deferRecordedExternalChatReply, hasUnqueuedExternalChatFeedback, publishDeferredChatFeedback, publishDeferredGrokChatFeedback,
@@ -68,7 +68,7 @@ import { authorizationService } from "../../services/authorization.js";
 import { canConfigureAgentConnection, requestAgentLifecycleRecheckInTransaction } from "../agent-lifecycle/index.js";
 import { issueService } from "../../services/issues.js";
 import { DIRECT_CHAT_INSTRUCTIONS, isDirectOperatorChatMessage, isOperatorChatTurn, readDirectOperatorChatMessage } from "./direct-chat.js";
-import { DIRECT_CHAT_TOOLS, directChatReplyReportSchema, matchesDirectChatReplyContract, previewDirectChatTools } from "./direct-chat-reply.js";
+import { directChatReplyReportSchema, matchesDirectChatReplyContract, previewDirectChatTools } from "./direct-chat-reply.js";
 import { READ_CURRENT_WAKE_COMMENTS_TOOL_NAME } from "../../services/native-runtime/current-wake-comments.js";
 import { getNativeReviewAssignment, readNativeReviewAssignmentContext } from "../../services/native-runtime/native-review-participant.js";
 import { resolveNativeCompletionPolicy } from "../../services/native-runtime/completion-contracts.js";
@@ -145,19 +145,18 @@ const DOT_LEGACY_FINISH_INSTRUCTIONS =
 const DOT_COMPLETION_POINTER = "Follow this assignment's completionInstructions.";
 const DOT_CHAT_LOOKUP_TOOLS = new Set(["search_tasks", "get_task", "list_task_documents", "read_task_document"]);
 const DOT_CHAT_OFFER_TOOLS = new Set([
-  ...DIRECT_CHAT_TOOLS, "get_identity", "read_tool_result",
+  "get_task_context", "get_task_history", "get_identity", "read_tool_result", "read_agent_instructions",
   "get_task", "list_task_documents", "read_task_document",
-  "request_human_input", "get_approval", "get_approval_context", "list_approvals",
-  "list_assigned_skills", "read_assigned_skill", "load_skill", "search_skills", "read_agent_instructions",
 ]);
 const DOT_CHAT_OFFER_WITH_SEARCH = new Set([...DOT_CHAT_OFFER_TOOLS, "search_tasks"]);
-const DOT_IDENTIFIER_INSTRUCTIONS =
-  " Pass a task identifier as query to search_tasks. Follow nextCursor until an exact identifier match or the end. Use only that match's id as taskId.";
+const DOT_SEARCH_INSTRUCTIONS = " Use search_tasks when the task identifier is unknown.";
+const DOT_UUID_LOOKUP_INSTRUCTIONS =
+  " If a lookup tool requires a task UUID you do not have, use search_tasks with the exact identifier as query. Follow nextCursor until an exact match or the end, and pass only that match's UUID to that tool.";
 const DOT_DOCUMENT_INSTRUCTIONS =
-  " For an explicitly requested document lookup, use read_task_document with taskId and key. If the key is unclear, check list_task_documents with that taskId first. Answer from the saved document.";
+  " For an explicitly requested document lookup, use read_task_document with taskId and key. If the key is unclear, check list_task_documents with the task UUID first. Answer from the saved document.";
 const DOT_DEFERRED_TOOL_INSTRUCTIONS =
   "Accept explicitly with andrecomp_dot_accept using this assignmentId and a stable requestId. Follow completionInstructions for the reply. " +
-  "After acceptance, use the listed read tools through andrecomp_dot_tool. Only if you need an operation in deferredToolIds, call andrecomp_dot_read once with the same assignmentId to load the full catalog. Do not accept again.";
+  "After acceptance, use the listed read tools through andrecomp_dot_tool. To use a deferred operation, including an approval, assigned skill, or separate finish or block report, call andrecomp_dot_read once with the same assignmentId to load its full catalog. Do not accept again.";
 
 function readProjectedDotChatMessage(wake: Record<string, unknown>, messageId: string, projectedText: unknown) {
   const [comment] = Array.isArray(wake.comments) ? wake.comments : [];
@@ -170,26 +169,42 @@ function readProjectedDotChatMessage(wake: Record<string, unknown>, messageId: s
   } catch {}
 }
 
+function acceptsTaskIdentifier(schema: { anyOf?: unknown } | undefined) {
+  return Array.isArray(schema?.anyOf) &&
+    schema.anyOf.some(variant => variant?.type === "string" && variant.pattern === ISSUE_REFERENCE_IDENTIFIER_RE.source);
+}
+
 function previewDotChatTools(tools: unknown, wake: Record<string, unknown> | undefined, messageId: string, projectedText: unknown) {
   if (wake?.fallbackFetchNeeded !== false || wake.truncated !== false || wake.externalChatProvider || wake.recovery ||
     wake.interactionId || wake.dispositionRepair || wake.livenessContinuation ||
     !Array.isArray(wake.commentIds) || wake.commentIds.length !== 1 ||
     wake.commentIds[0] !== messageId || wake.latestCommentId !== messageId) return;
+  const currentMessage = readProjectedDotChatMessage(wake, messageId, projectedText);
+  if (!currentMessage) return;
   if (!Array.isArray(tools) || !tools.every(tool => typeof tool?.operationId === "string" && tool.operationId.trim() &&
     (!DOT_CHAT_OFFER_TOOLS.has(tool.operationId) || tool.inputSchema))) return;
   const canSearch = tools.some(tool => tool.operationId === "search_tasks" && tool.inputSchema?.properties?.query?.type === "string");
   const catalog = previewDirectChatTools(tools, canSearch ? DOT_CHAT_OFFER_WITH_SEARCH : DOT_CHAT_OFFER_TOOLS);
   if (!catalog) return;
   const immediate = catalog.tools;
-  const canReadDocument = immediate.some(tool => tool.operationId === "read_task_document"
-    && tool.inputSchema?.properties?.taskId?.type === "string" && tool.inputSchema?.properties?.key?.type === "string")
-    && immediate.some(tool => tool.operationId === "list_task_documents" && tool.inputSchema?.properties?.taskId?.type === "string");
+  const getTaskId = immediate.find(tool => tool.operationId === "get_task")?.inputSchema?.properties?.taskId;
+  const documentFields = immediate.find(tool => tool.operationId === "read_task_document")?.inputSchema?.properties;
+  const readDocumentTaskId = documentFields?.key?.type === "string" ? documentFields.taskId : undefined;
+  const listDocumentsTaskId = immediate.find(tool => tool.operationId === "list_task_documents")?.inputSchema?.properties?.taskId;
+  const documentByIdentifier = acceptsTaskIdentifier(readDocumentTaskId);
+  const canFindDocumentKey = (documentByIdentifier || readDocumentTaskId?.type === "string")
+    && listDocumentsTaskId?.type === "string";
+  const lookupRequiresUuid = [getTaskId, readDocumentTaskId, listDocumentsTaskId].some(field => field?.format === "uuid");
   const isLookup = (tool: { operationId: string }) => DOT_CHAT_LOOKUP_TOOLS.has(tool.operationId);
   return {
-    currentMessage: readProjectedDotChatMessage(wake, messageId, projectedText),
+    currentMessage,
     catalog: { ...catalog, tools: [...immediate.filter(isLookup), ...immediate.filter(tool => !isLookup(tool))] },
-    instructions: DOT_DEFERRED_TOOL_INSTRUCTIONS + (canSearch ? DOT_IDENTIFIER_INSTRUCTIONS : "")
-      + (canReadDocument ? DOT_DOCUMENT_INSTRUCTIONS : ""),
+    instructions: DOT_DEFERRED_TOOL_INSTRUCTIONS
+      + (acceptsTaskIdentifier(getTaskId) ? " For a task lookup with a supplied exact identifier, pass it directly as taskId to get_task without searching." : "")
+      + (documentByIdentifier ? " For a document lookup with a supplied exact task identifier and known document key, pass them directly as taskId and key to read_task_document without searching." : "")
+      + (canSearch ? DOT_SEARCH_INSTRUCTIONS : "")
+      + (canSearch && lookupRequiresUuid ? DOT_UUID_LOOKUP_INSTRUCTIONS : "")
+      + (canFindDocumentKey ? DOT_DOCUMENT_INSTRUCTIONS : ""),
   };
 }
 
@@ -932,7 +947,7 @@ function createBroker(db: Db) {
         ...(dotPreview ? {
           ...requestContext,
           toolUsageInstructions: dotPreview.instructions,
-          ...(dotPreview.currentMessage ? { currentMessage: dotPreview.currentMessage } : {}),
+          currentMessage: dotPreview.currentMessage,
           completionInstructions: completion,
           completionContract: assignment.projection.completionContract,
           ...dotPreview.catalog,
