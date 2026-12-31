@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { inUuidArray, textAsUuid } from "../database-id-filter.js";
 import {
   agents,
@@ -110,7 +110,8 @@ const externalProviderLabels = {
 } as const;
 const museSilentLabel = "No recent Muse detector check";
 type ExternalProviderWait =
-  | { provider: keyof typeof externalProviderLabels; offeredAt?: Date; reconnecting?: false; held?: boolean; receiverContactAt?: Date | null }
+  | { provider: Exclude<keyof typeof externalProviderLabels, "claude_duet">; offeredAt?: Date; reconnecting?: false; held?: boolean; pickupClosed?: boolean; receiverContactAt?: Date | null }
+  | { provider: "claude_duet"; offeredAt: Date; reconnecting?: false; pickupDeadline: Date }
   | { provider: "grok_bot"; reconnecting: true };
 type Recovery = Pick<
   typeof issueRecoveryActions.$inferSelect,
@@ -296,8 +297,14 @@ export async function executionProjectionsForRuns(
     // Read each provider journal once for the batch, never once per task.
     museRunIds.length
       ? read(async () => db
-        .select({ runId: museRunnerAssignments.runId, offeredAt: museRunnerAssignments.offeredAt, held: museOfferHeldSql(),
-          receiverContactAt: museAgentBindings.receiverContactAt })
+        .select({
+          runId: museRunnerAssignments.runId, offeredAt: museRunnerAssignments.offeredAt, held: museOfferHeldSql(),
+          receiverContactAt: museAgentBindings.receiverContactAt,
+          pickupClosed: sql<boolean>`(${and(
+            eq(museRunnerAssignments.status, "offered"), isNull(museRunnerAssignments.claimedAt),
+            or(lte(museRunnerAssignments.acceptBy, now), lte(museRunnerAssignments.expiresAt, now)),
+          )})`,
+        })
         .from(museRunnerAssignments)
         .innerJoin(museAgentBindings, and(
           eq(museAgentBindings.id, museRunnerAssignments.bindingId),
@@ -321,6 +328,7 @@ export async function executionProjectionsForRuns(
           provider: dotAgentBindings.providerKind,
           offeredAt: dotRunnerAssignments.createdAt,
           offered: sql<boolean>`(${dotAssignmentOffered})`,
+          pickupDeadline: sql`least(${dotRunnerAssignments.acceptBy}, ${dotRunnerAssignments.expiresAt})`.mapWith(dotRunnerAssignments.acceptBy),
           assignmentControllerGeneration: dotRunnerAssignments.controllerGeneration,
           controllerGeneration: nativeRunFinalizations.controllerGeneration,
           recoveryState: nativeRunFinalizations.recoveryState,
@@ -491,16 +499,20 @@ export async function executionProjectionsForRuns(
   const duetOffers = new Map<string, string>();
   const coordinatorByRun = new Map(coordinators.map(row => [row.runId, row]));
   const waitingByRun = new Map<string, ExternalProviderWait>();
-  for (const { runId, offeredAt, held, receiverContactAt } of museOffered) {
-    waitingByRun.set(runId, { provider: "muse", offeredAt, held, receiverContactAt });
+  for (const { runId, ...offer } of museOffered) {
+    waitingByRun.set(runId, { provider: "muse", ...offer });
   }
   const reviewHandoffs: string[] = [];
   for (const assignment of dotJournalAssignments) {
     const { runId, provider, offeredAt, offered, matchingGrokSession, controllerGeneration, phase } = assignment;
     if (dotJournalProviderByRun.get(runId) !== provider) continue;
     if (offered) {
-      waitingByRun.set(runId, { provider, offeredAt });
-      if (provider === "claude_duet") duetOffers.set(runId, assignment.bindingId);
+      if (provider === "claude_duet") {
+        waitingByRun.set(runId, { provider, offeredAt, pickupDeadline: assignment.pickupDeadline });
+        if (assignment.pickupDeadline > now) duetOffers.set(runId, assignment.bindingId);
+      } else {
+        waitingByRun.set(runId, { provider, offeredAt });
+      }
     }
     const coordinator = coordinatorByRun.get(runId);
     if (provider === "grok_bot" && matchingGrokSession && controllerGeneration !== null && phase && coordinator &&
@@ -923,15 +935,26 @@ export function projectExecution(
         : "The assignment is offered. Waiting for the external agent to accept it.";
       if (waitingForProvider.offeredAt) projection.lastConfirmedActivityAt = waitingForProvider.offeredAt.toISOString();
       if (waitingForProvider.provider === "claude_duet") {
+        if (waitingForProvider.pickupDeadline <= now) {
+          projection.cause = "duet_offer_expired";
+          projection.nextAction = "The pickup window closed. Wait for this run to end or use Stop.";
+          return set("waiting_for_provider", "Claude Duet offer expired");
+        }
         if (duetState === "unavailable") return duetUnavailable();
         if (duetState === "access") return duetAccess();
         projection.manualPickup = "claude_duet";
+        projection.manualPickupExpiresAt = waitingForProvider.pickupDeadline.toISOString();
         projection.nextAction = "Ask Claude Duet to read and accept the current Andrecomp assignment.";
       }
       if (waitingForProvider.provider === "muse" && waitingForProvider.held) {
         projection.cause = "muse_offer_held";
         projection.nextAction = "Check the notice in Muse’s main chat and use Stop in Andrecomp.";
         return set("waiting_for_provider", "Muse paused for review");
+      }
+      if (waitingForProvider.provider === "muse" && waitingForProvider.pickupClosed) {
+        projection.cause = "muse_offer_expiring";
+        projection.nextAction = "Muse can no longer accept this offer. Wait for Runner to record the expiry or use Stop.";
+        return set("waiting_for_provider", "Waiting for Runner to confirm Muse offer expiry");
       }
       if (waitingForProvider.provider === "muse" && !projection.cause
         && museDetectorCheckOverdue(waitingForProvider.receiverContactAt, now.getTime())) {
