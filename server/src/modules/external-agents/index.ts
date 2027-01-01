@@ -6,8 +6,8 @@ export { museExternalAgents, withMuseQuestionGuidance } from "./muse.js";
 export {
   requestMusePickup, musePickupEligibility, authorizeSelectedClaim, selectedRunMatchesAgent, type SelectedQueuedRun,
 } from "./muse-foreground.js";
-export { museOfferHeldSql } from "./muse-offer-delivery.js";
-export { expiredPickupProvider, unacceptedExpirySql } from "./pickup-expiry.js";
+export { museOfferGuidance, museOfferStateSql, type MuseOfferState } from "./muse-offer-delivery.js";
+export { expiredAcceptedAssignmentSql, expiredPickupProvider, unacceptedExpirySql } from "./pickup-expiry.js";
 export {
   excludeWaitingMuseRuns, isReturningMuseReceiver, museDetectorCheckOverdue, museDispatchMustWait, museQueueWaitsByAgent, type MuseQueueWait,
   MUSE_CONTACT_PERSISTENCE_LAG_MS, notifyWaitingMuseRuns,
@@ -23,7 +23,7 @@ export {
   type ExternalAdmissionTransaction,
 } from "./admission.js";
 
-export { dotRunnerBroker, createDotRunnerMcpTools, isDotBindingUnavailableReason, type DotBindingUnavailableReason } from "./dot.js";
+export { dotRunnerBroker, createDotRunnerMcpTools, isDotBindingUnavailableReason, noPendingDotAcceptance, type DotBindingUnavailableReason } from "./dot.js";
 export { connectionActivity } from "./connection-activity.js";
 export { collectedDuetRuns, duetPickupStatesForRuns, duetPickupWindow, uncollectedDuetRunSql, type DuetPickupState } from "./duet-pickup.js";
 export { canResumeDuetReset, duetResetCommandSql, duetResetMetadata, lockDuetReset, queuedDuetResets } from "./duet-reset.js";

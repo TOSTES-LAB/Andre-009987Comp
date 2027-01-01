@@ -36,7 +36,16 @@ for request routing and qualification across providers.
    cannot execute as Dot.
    If Dot cannot add the plugin, expand **Set up the plugin manually** in the
    invitation or runtime settings. Follow the ChatGPT Plugins and OAuth steps
-   there, then return to your Dot conversation to finish setup.
+   there, then return to your Dot conversation to finish setup. If you connected
+   manually before sending the setup prompt, expand **Finish setup in Dot** and
+   choose **Copy verification prompt**. Send it with the connected plugin
+   attached. It verifies event delivery without another pairing code, avatar
+   import or standing permission to reply in chat. Only the signed-in person
+   who paired this Dot can copy that prompt. Other operators can see the
+   connection status and ask that person to finish verification. If Andrecomp
+   reports that authorization is no longer valid, open this agent’s
+   **Harness / Runtime** settings. Choose **Revoke connection**, then **Pair Dot**
+   to authorize a new connection before retrying any expired test event.
 4. The OAuth code approval pairs Dot atomically. Attach the connected plugin
    to the Dot conversation if ChatGPT has not exposed its action tools. Dot calls
    `andrecomp_dot_inbox` to verify access, then subscribes to
@@ -49,9 +58,9 @@ for request routing and qualification across providers.
    **Harness / Runtime**. If a new code already looks expired, check your device’s
    date and time before replacing it. Reuse any plugin already added for that
    agent in ChatGPT.
-5. Choose **Test event delivery**. Dot drains `andrecomp_dot_inbox` and confirms
-   the readiness challenge. Readiness requires this round trip, not just an
-   HTTP acknowledgement from the callback.
+5. Andrecomp sends a test event automatically. Dot drains `andrecomp_dot_inbox`
+   and confirms the readiness challenge. If it times out, choose **Retry test
+   event** in the invitation or **Test event delivery** in **Harness / Runtime**.
 6. Assign a task to the agent. Normal scheduling, checkout, company access,
    budgets and approval rules still determine admission.
 
@@ -128,7 +137,10 @@ matching live offer. The original chat gets the reply. You can still use
 Andrecomp checks the current offer when you open or copy the prompt. If that
 check fails temporarily, choose **Retry**. Copying puts the prompt on your
 clipboard and keeps the same run and event delivery. Once Dot is working, the
-pickup action disappears. If the reply is delayed, check your Dot conversation
+pickup action disappears. Pausing or stopping that run also closes the
+pickup prompt and cancels a copy that is still checking the offer. Once
+you see the reply, the pickup and approval hints disappear even if the
+run status is still updating. If the reply is delayed, check your Dot conversation
 in ChatGPT for any approval request. Use **Stop** in Andrecomp to end the run.
 Discard a copied pickup prompt after its offer was accepted, expired, or
 changed. **Test event delivery** in Runtime checks the connection.
@@ -170,8 +182,12 @@ missing discovery document. See [OpenAI's authentication guidance](https://devel
 ## Assignment protocol
 
 Events contain mailbox references. A successful webhook only records delivery.
-If an assignment still awaits acceptance 45 seconds after delivery, Andrecomp
-sends one reminder with a fresh mailbox cursor for the same assignment.
+If an assignment still needs acceptance 45 seconds after delivery, Andrecomp
+can send one reminder with a fresh mailbox cursor for the same assignment.
+If an acceptance is pending or its outcome is unknown, Andrecomp waits and
+checks again every ten seconds until the offer or subscription expires.
+It also checks before sending or retrying a queued reminder. If Runner
+rejects the acceptance, a current offer can still receive its reminder.
 Dot drains `andrecomp_dot_inbox` after its saved cursor. Process the mailbox
 references in order, including corrections and fences. Continue with
 `nextCursor` while a page contains 50 items and the cursor advances.
@@ -187,8 +203,9 @@ projection as `andrecomp_dot_read`. After processing the mailbox fences, check
 that its ID and revision match `pendingOffer` and its status is `offered`.
 If a live `pendingOffer` has no `assignment`, call `andrecomp_dot_read` with the
 offer's `assignmentId` to check the current revision and status.
-If still offered, explicitly call `andrecomp_dot_accept` before
-`acceptByUnixMs`. Reuse the same request ID for retries. Check a pending
+If still offered, explicitly accept before `acceptByUnixMs`. Use
+`andrecomp_dot_accept` unless the short reply option below applies.
+Reuse the same request ID for retries. Check a pending
 acceptance with `andrecomp_dot_operation_status` before executing tools.
 Neither a delivered webhook nor an inbox read starts work.
 
@@ -231,6 +248,24 @@ is required. Events also notify work queued behind another active assignment.
 
 Follow `completionInstructions` for the current assignment from
 `pendingOffer.assignment` or the standalone `andrecomp_dot_read` response.
+If both the compact operator offer and the client list
+`andrecomp_dot_accept_and_reply`, Dot can use it to accept a fresh offer
+and send a self-contained text answer of up to 8 KiB. Use separate
+acceptance for a lookup, approval, file, evidence, follow-up work or
+any other action. Existing permission and approval requirements apply.
+
+Pass the assignment ID, the completed `andrecomp_finish` report for
+the exact completion contract, a stable `reportRequestId` and a distinct
+finish `requestId`. Andrecomp binds acceptance to that exact proposal.
+Runner records acceptance, the report and finish separately. After a
+lost response, repeat the same call with identical arguments. For a
+pending phase, check the returned request ID with
+`andrecomp_dot_operation_status`. After acceptance or report success,
+repeat the identical call. A successful finish ends the turn. If the
+response says `feedback_required`, the assignment is already accepted.
+Use `andrecomp_dot_finish` with the original IDs, revised report and
+feedback receipts as described below.
+
 For an eligible short text reply in the pairing operator's Andrecomp chat,
 Dot can call `andrecomp_dot_finish` once after explicit acceptance if the
 tool schema supports `report`. Pass the
@@ -287,6 +322,10 @@ and task admission while idle follow their usual wake policy.
 - Cancel, pause, reassignment and revocation fence Andrecomp authority. They do
   not confirm that Dot stopped all external activity. A fence acknowledgement
   records receipt only.
+- If the task or Inbox warns that an assignment expired after Dot accepted
+  it, check your Dot conversation in ChatGPT before choosing **Retry**.
+  Andrecomp revoked the assignment’s access. Dot may still be working in
+  other apps, and retrying could repeat an action.
 - Controller recovery restores the same bridge and assignment. A missing or
   invalid advertised checkpoint requires reconciliation. Automatic bounded
   retries do not create replacement Dot assignments. A tool effect still in
@@ -524,7 +563,7 @@ If a correction is saved before its chat wake is queued, the report or finish ca
 Alongside the direct tools above, the top-level MCP catalog contains these transport, lifecycle, and profile tools:
 `andrecomp_dot_capabilities`, `andrecomp_dot_request_turn`, `andrecomp_dot_tasks`,
 `andrecomp_dot_request_work`, `andrecomp_dot_pair`, `andrecomp_dot_inbox`,
-`andrecomp_dot_read`, `andrecomp_dot_accept`, `andrecomp_dot_tool`,
+`andrecomp_dot_read`, `andrecomp_dot_accept`, `andrecomp_dot_accept_and_reply`, `andrecomp_dot_tool`,
 `andrecomp_dot_progress`, `andrecomp_dot_finish`, `andrecomp_dot_operation_status`,
 `andrecomp_dot_confirm_event`, `andrecomp_dot_renew`, `andrecomp_dot_control_ack`,
 `andrecomp_dot_set_avatar`, `andrecomp_dot_read_feedback`.

@@ -40,6 +40,7 @@ import {
   runAndrecompScriptSchema,
   scriptDefinitionWithTools,
   scriptInputDigest,
+  scriptReadOnlyDenial,
   type ScriptExecutionEnvelope,
 } from "./run-andrecomp-script.js";
 import { aiConnectionService } from "../ai-connections.js";
@@ -5655,7 +5656,7 @@ export class AndrecompRunnerToolAuthority {
           const currentReadOnly = effectiveReadOnly || current.workMode !== "standard";
           if (currentReadOnly && !await this.#isScriptToolCallReadOnly(innerTool, innerArgs)) {
             throw unprocessable(
-              `andrecomp_runner_script_readonly_denied: Tool "${innerTool}" is not permitted in read-only mode.`,
+              scriptReadOnlyDenial(innerTool),
               { code: "andrecomp_runner_script_readonly_denied" },
             );
           }

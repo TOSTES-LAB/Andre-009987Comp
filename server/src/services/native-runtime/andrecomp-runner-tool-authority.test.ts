@@ -199,6 +199,39 @@ describe("AndrecompRunnerToolAuthority", () => {
     }
   });
 
+  it("guides a denied read-only script search to the dedicated assigned tool", async () => {
+    const assignedMcpTools = await createAssignedMcpTools({
+      gateway: { listToolsForNamedGateway: async () => [{
+        name: "app.read", displayName: "Read", description: "Read a fixture",
+        parametersSchema: { type: "object", properties: {} }, risk: "read",
+      }] } as unknown as ToolGatewayService,
+      gatewayPublicId: "fixture", bearerToken: "fixture-token",
+    });
+    const authority = new AndrecompRunnerToolAuthority(db, {
+      companyId, agentId, issueId, runId, codeModeEnabled: true, assignedMcpTools,
+    });
+    const script = (name: string) => authority.execute({
+      tool: "run_andrecomp_script", callId: randomUUID(),
+      arguments: { readOnly: true, code: `return andrecomp.${name}({ query: "fixture" })` },
+    });
+    const recovery = /andrecomp\.andrecomp_search_assigned_tools.*andrecomp_search_assigned_tools outside the script/;
+    await expect(script("search_assigned_tools")).rejects.toMatchObject({
+      code: "andrecomp_runner_script_readonly_denied", message: expect.stringMatching(recovery),
+    });
+    const description = authority.definitions({ scriptPreview: false }).find(t => t.name === "run_andrecomp_script")?.description;
+    expect(description).toMatch(/read-only scripts cannot call .?search_assigned_tools/i);
+    expect(description).toMatch(recovery);
+    await expect(script("call_assigned_tool")).rejects.toMatchObject({
+      code: "andrecomp_runner_script_readonly_denied",
+      message: expect.stringContaining("andrecomp.andrecomp_call_assigned_tool"),
+    });
+    const result = { tools: [expect.objectContaining({ description: "Read: Read a fixture" })] };
+    await expect(authority.execute({
+      tool: "andrecomp_search_assigned_tools", callId: randomUUID(), arguments: { query: "fixture" },
+    })).resolves.toMatchObject(result);
+    await expect(script("andrecomp_search_assigned_tools")).resolves.toMatchObject({ result });
+  });
+
   it("explains unavailable script calls and lets the caller discover a bound alternative", async () => {
     const authority = new AndrecompRunnerToolAuthority(db, {
       companyId, agentId, issueId, runId, codeModeEnabled: true, apiToolsEnabled: false,
