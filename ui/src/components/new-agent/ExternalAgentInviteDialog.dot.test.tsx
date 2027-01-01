@@ -208,6 +208,7 @@ describe("Dot invitation", () => {
     expect(copied).toContain("Use a separate private OAuth plugin with CIMD for this agent.");
     expect(copied).toContain("Check the company, agent, and permissions before connecting.");
     expect(copied.indexOf("andrecomp_dot_inbox")).toBeLessThan(copied.indexOf("andrecomp_dot_confirm_event"));
+    expect(copied).toContain("Reuse scheduled tasks for this exact binding");
     expect(copied).toContain("I also authorize checking task status, assignees, or comment counts in that chat when I ask.");
     expect(copied).toContain("includeAssignment:true if advertised by andrecomp_dot_inbox");
     expect(copied).toContain("Use pendingOffer.assignment. Call andrecomp_dot_read for reference-only offers.");

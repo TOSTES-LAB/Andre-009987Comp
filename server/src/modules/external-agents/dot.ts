@@ -3,7 +3,7 @@ import { DELIVERY_QUEUES, notifyDeliveryWork } from "../../services/delivery-wor
 import { withExternalAdmissionGuard, withExternalExecutionAdmission } from "./admission.js";
 import { connectionActivity } from "./connection-activity.js";
 import { assignmentStopRequested, fenceTerminalDotAssignments } from "./dot-assignment-fencing.js";
-import { createNativeExternalBroker, GROK_CONNECTED_RECEIPT_WAIT_MS, type NativeOperationOptions } from "./native-broker.js";
+import { createNativeExternalBroker, CONNECTED_RECEIPT_WAIT_MS, type NativeOperationOptions } from "./native-broker.js";
 import { GROK_RUNNER_RECONNECTING, type ApiDispatch } from "../../services/public-mcp/contracts.js";
 import { directTaskTools } from "./direct-task-tools.js";
 import { pendingDuetPickup, pickUpDuetRun } from "./duet-pickup.js";
@@ -1195,7 +1195,7 @@ function createBroker(db: Db) {
     async grokReportAndFinish(principal: McpPrincipal, assignmentId: string, requestId: string,
       { reportRequestId, report, feedbackReceipt, feedbackCursor }: z.infer<typeof grokReportAndFinishArguments>) {
       if (reportRequestId === requestId) throw fail("Use a distinct finish requestId.");
-      const deadline = performance.now() + GROK_CONNECTED_RECEIPT_WAIT_MS;
+      const deadline = performance.now() + CONNECTED_RECEIPT_WAIT_MS;
       const current = await authorizeAcceptedGrokAssignment(principal, assignmentId);
       if (!await canCombineGrokChatReply(current)) throw fail("Use the usual completion tools for this assignment.");
       await publishGrokFeedback(principal, current.binding, assignmentId);
@@ -1309,10 +1309,28 @@ function createBroker(db: Db) {
       }
     },
     operation: nativeBroker.operation,
-    async dotAcceptAndReply(principal: McpPrincipal, input: z.infer<typeof dotShortReply.schema>) {
-      const { assignmentId, report } = input;
-      const requestId = input.requestId.toLowerCase(), reportRequestId = input.reportRequestId.toLowerCase();
-      const acceptRequestId = dotReplyAcceptanceId(input);
+    async dotReply(
+      principal: McpPrincipal, assignmentId: string, ids: DotReplyIds,
+      report: z.infer<typeof directChatReplyReportSchema>, feedbackReceipts: string[],
+    ): Promise<Record<string, unknown>> {
+      try {
+        if (ids.kind === "combined") return await this.dotAcceptAndReply(principal, assignmentId, ids, report);
+        return await this.dotFinishInline(principal, assignmentId, ids, report, feedbackReceipts);
+      } catch (error) {
+        if (!(error instanceof HttpError && error.status === 409 ||
+          error instanceof McpOAuthError && error.status === 409 && error.code === "access_denied")) throw error;
+        const { assignment, binding } = await authorizeAssignment(principal, assignmentId, true);
+        if (binding.providerKind !== "openai_dot" || assignment.status !== "settled" ||
+          !matchesDirectChatReplyContract(report, assignment.projection.completionContract)) throw error;
+        return readSettledDotReply(principal, assignmentId, ids, report);
+      }
+    },
+    async dotAcceptAndReply(
+      principal: McpPrincipal, assignmentId: string, ids: DotReplyIds & { kind: "combined" },
+      report: z.infer<typeof directChatReplyReportSchema>,
+    ) {
+      const deadline = performance.now() + CONNECTED_RECEIPT_WAIT_MS;
+      const { acceptRequestId, reportRequestId, finishRequestId: requestId } = ids;
       const pending = {
         finishRequestId: requestId,
         message: "Check andrecomp_dot_operation_status with this assignmentId and the returned requestId. " +
@@ -1325,7 +1343,8 @@ function createBroker(db: Db) {
       }
       if (assignment.status !== "settled") {
         const acceptance = await nativeBroker.operation(principal, assignmentId, acceptRequestId, "accept", {}, undefined, {
-          deadline: Infinity,
+          deadline,
+          waitForConnectedDotReply: true,
           beforeReserve: async tx => {
             const query = tx as unknown as Db;
             const live = await authorizeAssignment(principal, assignmentId, false, query);
@@ -1345,9 +1364,7 @@ function createBroker(db: Db) {
           return { ...acceptance, phase: "accept", requestId: acceptRequestId, ...(acceptance.status === "pending" ? pending : {}) };
         }
       }
-      const outcome = await this.dotFinishInline(principal, assignmentId, {
-        kind: "combined", acceptRequestId, reportRequestId, finishRequestId: requestId,
-      }, report, []);
+      const outcome = await this.dotFinishInline(principal, assignmentId, ids, report, [], deadline);
       if (outcome.status === "pending" && outcome.phase === "report") return { ...outcome, ...pending };
       if (outcome.status === "feedback_required") {
         return { ...outcome, message: `Already accepted. ${outcome.message} Use andrecomp_dot_finish with the same IDs, corrected report and feedbackReceipts. Do not accept again.` };
@@ -1360,6 +1377,7 @@ function createBroker(db: Db) {
       ids: DotReplyIds,
       report: z.infer<typeof directChatReplyReportSchema>,
       feedbackReceipts: string[],
+      replyDeadline?: number,
     ): Promise<Record<string, unknown>> {
       const { finishRequestId: requestId, reportRequestId } = ids;
       const { binding, assignment } = await authorizeAssignment(principal, assignmentId, true);
@@ -1369,7 +1387,7 @@ function createBroker(db: Db) {
         throw fail("Use the completion contract from the current assignment.");
       }
       if (assignment.status === "settled") return readSettledDotReply(principal, assignmentId, ids, report);
-      const receipt = await this.dotFeedbackAwareOperation(principal, assignmentId, reportRequestId, "tool", report, feedbackReceipts, true);
+      const receipt = await this.dotFeedbackAwareOperation(principal, assignmentId, reportRequestId, "tool", report, feedbackReceipts, true, replyDeadline);
       const accepted = acceptedCompletionReportReceipt.safeParse(receipt);
       if (!accepted.success) {
         return {
@@ -1380,7 +1398,7 @@ function createBroker(db: Db) {
         };
       }
       const finish = await this.dotFeedbackAwareOperation(
-        principal, assignmentId, requestId, "finish", { result: accepted.data.result.completionReport }, [], true,
+        principal, assignmentId, requestId, "finish", { result: accepted.data.result.completionReport }, [], true, replyDeadline,
       );
       return { ...finish, phase: "finish" };
     },
@@ -1399,7 +1417,8 @@ function createBroker(db: Db) {
       return page;
     },
     async dotFeedbackAwareOperation(principal: McpPrincipal, assignmentId: string, requestId: string,
-      action: "tool" | "finish" | "accept", input: Record<string, unknown>, feedbackReceipts: string[], inlineDirectReply = false) {
+      action: "tool" | "finish" | "accept", input: Record<string, unknown>, feedbackReceipts: string[],
+      inlineDirectReply = false, replyDeadline?: number) {
       const report = action === "tool" && input.name === "andrecomp_finish";
       if (!report && action === "tool") {
         if (feedbackReceipts.length) throw fail("Feedback receipts belong on a reply report.");
@@ -1436,7 +1455,8 @@ function createBroker(db: Db) {
         message: `Andrecomp is queuing the correction. Retry this ${report ? "report" : "finish"} with the same request ID after the indicated delay.` });
       try {
         return await nativeBroker.operation(principal, assignmentId, requestId, action, input, undefined, {
-          deadline: Infinity,
+          deadline: replyDeadline ?? Infinity,
+          waitForConnectedDotReply: replyDeadline !== undefined,
           beforeReserve: async tx => {
             const query = tx as unknown as Db;
             const live = await authorizeAssignment(principal, assignmentId, false, query);
@@ -1830,13 +1850,14 @@ function createBroker(db: Db) {
         const [binding] = await tx.select().from(bindings).where(and(eq(bindings.companyId, companyId), eq(bindings.agentId, agentId), eq(bindings.providerKind, "grok_bot"), isNull(bindings.revokedAt))).for("update");
         if (!binding) throw fail("Grok connection is unavailable.");
         const rows = await tx.select().from(assignments).where(and(eq(assignments.bindingId, binding.id), inArray(assignments.status, ["offered", "accepted"])));
-        const [requestedRun] = expectedRunId ? await tx.select({ id: heartbeatRuns.id, status: heartbeatRuns.status }).from(heartbeatRuns)
+        const [requestedRun] = expectedRunId ? await tx.select({ id: heartbeatRuns.id, status: heartbeatRuns.status, startedAt: heartbeatRuns.startedAt }).from(heartbeatRuns)
           .where(and(eq(heartbeatRuns.id, expectedRunId), eq(heartbeatRuns.companyId, companyId), eq(heartbeatRuns.agentId, agentId))) : [];
         // A failed Runner can still leave its external assignment active.
         // Fence that exact assignment too; an old terminal run with no current
         // assignment must never stop a successor's work.
         const targeted = expectedRunId ? rows.filter(row => row.runId === expectedRunId) : rows;
-        if (expectedRunId && (!requestedRun || !["queued", "running"].includes(requestedRun.status) && !targeted.length)) {
+        const scheduled = requestedRun?.status === "scheduled_retry" && !requestedRun.startedAt;
+        if (expectedRunId && (!requestedRun || (!scheduled && !["queued", "running"].includes(requestedRun.status) && !targeted.length))) {
           throw fail("The work session changed. Reload before stopping it.");
         }
         const [previousAssignment] = expectedRunId ? await tx.select({ status: assignments.status }).from(assignments)
@@ -1898,13 +1919,18 @@ function createBroker(db: Db) {
             .where(and(eq(heartbeatRuns.companyId, companyId), eq(heartbeatRuns.agentId, agentId),
               inArray(heartbeatRuns.status, ["scheduled_retry", "queued", "running"])));
           return [...new Set([...active, ...waiting].map(row => row.runId))]
-            .map(runId => ({ runId, reason: "Claude Duet connection revoked" }));
+            .map(runId => ({ runId, provider: b.providerKind }));
         }
-        return active.map(({ runId }) => ({ runId, reason: "Dot connection revoked" }));
+        return active.map(({ runId }) => ({ runId, provider: b.providerKind }));
       }));
-      await Promise.all(runs.map(async ({ runId, reason }) => {
+      await Promise.all(runs.map(async ({ runId, provider }) => {
         await nativeBroker.revokeRun(runId);
-        await (await admissionHeartbeat(db)).cancelRun(runId, reason);
+        const heartbeat = await admissionHeartbeat(db);
+        if (provider === "claude_duet") {
+          await heartbeat.cancelRun(runId, "Claude Duet connection revoked", { suppressImmediateRecovery: true });
+        } else {
+          await heartbeat.cancelRun(runId, "Dot connection revoked");
+        }
       }));
     },
     async authorizingUserIdForBinding(snapshot: DotBindingSnapshot): Promise<string> {
@@ -2092,13 +2118,18 @@ export function createDotRunnerMcpTools(
         return { outcome: "completed", result: await broker.grokFinishRecorded(principal, assignmentId, requestId, { reportRequestId, result }) };
       }
       if (name === dotShortReply.name) {
-        return { outcome: "completed", result: await broker.dotAcceptAndReply(principal, dotShortReply.schema.parse(raw)) };
+        const input = dotShortReply.schema.parse(raw);
+        const result = await broker.dotReply(principal, input.assignmentId, {
+          kind: "combined", acceptRequestId: dotReplyAcceptanceId(input),
+          reportRequestId: input.reportRequestId.toLowerCase(), finishRequestId: input.requestId.toLowerCase(),
+        }, input.report, []);
+        return { outcome: "completed", result };
       }
       if (name === "andrecomp_dot_finish") {
         const { assignmentId, requestId, reportRequestId, report, feedbackReceipts, result } = dotFinish.parse(raw);
         const receipt = report && reportRequestId
-          ? await broker.dotFinishInline(principal, assignmentId, {
-            kind: "separate", reportRequestId, finishRequestId: requestId,
+          ? await broker.dotReply(principal, assignmentId, {
+            kind: "separate", reportRequestId: reportRequestId.toLowerCase(), finishRequestId: requestId.toLowerCase(),
           }, report, feedbackReceipts ?? [])
           : await broker.dotFeedbackAwareOperation(principal, assignmentId, requestId, "finish", { result }, []);
         return { outcome: "completed", result: receipt };

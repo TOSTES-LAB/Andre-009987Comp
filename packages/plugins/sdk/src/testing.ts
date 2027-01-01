@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { createIssueThreadInteractionSchema, pluginOperationIssueOriginKind } from "@andrecomp/shared";
+import { pluginOperationIssueOriginKind } from "@andrecomp/shared/constants";
+import { createIssueThreadInteractionSchema } from "@andrecomp/shared/validators/issue";
 import type {
   RunStartupStage,
   AndrecompPluginManifestV1,

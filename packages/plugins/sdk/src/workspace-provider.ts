@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { workspaceProviderBindingSchema } from "@andrecomp/shared";
+import { workspaceProviderBindingSchema } from "@andrecomp/shared/workspace-provider";
 
 const recoveryFile = z.object({
   path: z.string().min(1),

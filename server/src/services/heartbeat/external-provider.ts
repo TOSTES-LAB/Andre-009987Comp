@@ -1,3 +1,4 @@
+import type { ProviderApiRunnerProvider } from "@andrecomp/shared";
 import { parseObject } from "../../adapters/utils.js";
 import { parseNativeExecutionInput, type NativeExecutionInput } from "../../vendor/andrecomp-runner/index.js";
 
@@ -12,6 +13,13 @@ export function heartbeatExternalProvider(input: {
     ? parseNativeExecutionInput(persisted).provider.kind
     : input.agent.adapterType === "andrecomp_runner" ? parseObject(input.agent.adapterConfig).provider : null;
   return provider === "openai_dot" || provider === "grok_bot" || provider === "claude_duet" || provider === "muse" ? provider : null;
+}
+
+export function isControllerOnlyPlacement(
+  externalProvider: ReturnType<typeof heartbeatExternalProvider>,
+  providerApiPlacement: { provider: ProviderApiRunnerProvider } | null,
+): boolean {
+  return externalProvider !== null || providerApiPlacement !== null;
 }
 
 export function nativeRuntimeHasInstructionFilesystem(backend: string): boolean {
