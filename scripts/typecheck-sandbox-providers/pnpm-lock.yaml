@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@andrecomp/plugin-createos>tar': 8.1.10
+  '@andrecomp/plugin-createos>tar': 8.2.3
 
 importers:
 
@@ -61,7 +61,7 @@ importers:
   ../../packages/plugins/sandbox-providers/createos:
     dependencies:
       tar:
-        specifier: 8.1.10
+        specifier: 8.2.3
         version: 8.2.3
     devDependencies:
       '@types/node':

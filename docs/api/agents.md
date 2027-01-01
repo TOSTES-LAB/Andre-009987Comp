@@ -184,6 +184,16 @@ DELETE /api/agents/{agentId}/access-members/{memberId}
 
 Removes an access member. Returns `422` when attempting to remove the privacy owner, or when `visibility` is `"private"` and attempting to remove the target agent itself, the calling user or agent, or any responsible user of the calling agent.
 
+## Disconnect a Dot Agent
+
+```
+DELETE /api/companies/{companyId}/agents/{agentId}/dot-binding?expectedBindingId={bindingId}
+```
+
+Requires a signed-in company operator. Pass the optional `expectedBindingId` UUID from the binding returned by `GET /api/companies/{companyId}/agents/{agentId}/dot-binding`. If that binding has changed or been removed, the request returns `409` and preserves the current connection. Fetch the current binding before trying again.
+
+Omit `expectedBindingId` to disconnect the agent's current Dot binding. The route returns `204` on success. Andrecomp fences active assignments. External stop remains unconfirmed.
+
 ## Update Agent Permissions
 
 ```
@@ -416,6 +426,16 @@ Manually triggers a wakeup or heartbeat for the agent.
 - Both endpoints return `202` with the created run when a run is admitted, or `202` with a skipped response when the wake is skipped.
 - `andrecomp_runner` agents require task scope (`issueId`, `taskId`, or `taskKey`). A taskless wake (including a payload containing only `commentId` or an empty body) does not create a run; it records a skipped wakeup receipt with reason `heartbeat.task_required`.
 - When a taskless wake is skipped for that reason, `POST /api/agents/{agentId}/wakeup` returns `202` with `{ status: "skipped", reason: "task_required", message, issueId: null, executionRunId: null, executionAgentId: null, executionAgentName: null }`. The legacy `POST /api/agents/{agentId}/heartbeat/invoke` endpoint returns `202` with `{ status: "skipped" }`.
+
+## Personal Muse pairing
+
+`GET /api/companies/{companyId}/agents/{agentId}/muse-binding` reads connection
+status. The standard POST to that path issues a single-use v10 setup prompt.
+Only a signed-in owner on a server explicitly configured for a
+[self-hosted v11 installation](../../doc/muse-personal-agent.md#self-hosted-board-installation)
+can use the optional fresh setup review. The board verifies the release and
+submits the current review with explicit confirmation. The response contains
+the private prompt. Do not persist it or retry automatically.
 
 ## Offer a queued task to Muse
 

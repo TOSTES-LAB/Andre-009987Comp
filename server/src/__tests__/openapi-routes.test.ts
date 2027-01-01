@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { LINK_PREVIEW_BATCH_LIMIT, MUSE_ASSET_VERSION, MUSE_PUBLIC_ROUTES } from "@andrecomp/shared";
+import { LINK_PREVIEW_BATCH_LIMIT, MUSE_ASSET_VERSION, MUSE_TASK_ACCESS_ASSET_VERSION, MUSE_PUBLIC_ROUTES } from "@andrecomp/shared";
 import { COMPANY_IMPORT_TRANSFERS_ROUTE_PATH } from "@andrecomp/shared/company-import-transfer";
 import { errorHandler } from "../middleware/index.js";
 import { buildOpenApiSpec, openApiRoutes, applyPluginSettingsVisibility, buildOpenApiDocument } from "../routes/openapi.js";
@@ -1587,7 +1587,10 @@ describe("openapi routes", () => {
       expect(operation.responses["409"]).toBeDefined();
     }
     expect(pickup.post.requestBody.content["application/json"].schema.required).toContain("confirm");
-    expect(spec.paths[base].post.responses["201"].content["application/json"].schema.properties.assetVersion.enum).toEqual([MUSE_ASSET_VERSION]);
+    expect(spec.paths[base].post.responses["201"].content["application/json"].schema.properties.assetVersion.enum)
+      .toEqual([MUSE_ASSET_VERSION, MUSE_TASK_ACCESS_ASSET_VERSION]);
+    expect(spec.paths[base].post.requestBody.content["application/json"].schema.oneOf)
+      .toContainEqual(expect.objectContaining({ required: expect.arrayContaining(["freshSetup", "confirm"]) }));
     expect(spec.paths[`${base}/revoke`].post.responses["204"]).toBeDefined();
     expect(spec.paths[`${base}/qualification`].delete.responses["204"]).toBeDefined();
     expect(spec.paths[`${base}/qualification`].get.parameters).toEqual(expect.arrayContaining([
@@ -1619,6 +1622,11 @@ describe("openapi routes", () => {
     const base = "/api/companies/{companyId}/agents/{agentId}/dot-binding";
     expect(spec.paths[base].post.requestBody.content["application/json"].schema.properties.replaceBindingId).toMatchObject({ type: "string", format: "uuid" });
     expect(spec.paths[base + "/event-test"].post.requestBody.content["application/json"].schema.properties.bindingId).toMatchObject({ type: "string", format: "uuid" });
+    const disconnect = spec.paths[base].delete;
+    expect(disconnect.parameters).toContainEqual(expect.objectContaining({
+      name: "expectedBindingId", in: "query", required: false, schema: expect.objectContaining({ type: "string", format: "uuid" }),
+    }));
+    expect(disconnect.responses["409"]).toBeDefined();
   });
 
   it("documents project environment compatibility and creation selection", () => {

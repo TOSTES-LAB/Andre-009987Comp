@@ -19,7 +19,7 @@ import {
   writableKvLabelsRecordSchema,
 } from "@andrecomp/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@andrecomp/shared";
-import { MUSE_ASSET_VERSION, museStopBoundarySchema, museDetectorCleanupAttestationSchema, musePickupTargetSchema, musePickupSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@andrecomp/shared";
+import { MUSE_ASSET_VERSION, MUSE_TASK_ACCESS_ASSET_VERSION, musePairingInputSchema, museStopBoundarySchema, museDetectorCleanupAttestationSchema, musePickupTargetSchema, musePickupSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@andrecomp/shared";
 import { createDuetInvitationSchema, pairDuetBindingSchema, revokeDuetBindingSchema } from "@andrecomp/shared";
 import { slackTestMessageSchema, slackTestMessageResultSchema, slackManagerAuthorizationSchema, slackSetupOptionsSchema, slackManagedProvisionSchema, slackManagedResultSchema, slackRegistrationSchema, slackSetupActionSchema, slackInstallAuthorizationSchema, slackRegistrationStateSchema, slackAppConfigurationSchema, slackAvatarStateSchema, slackAccountStateSchema } from "@andrecomp/shared";
 import { experimentalApiMetadata } from "./experimental-api-metadata.js";
@@ -15335,10 +15335,10 @@ registerCurrentRoute({
 });
 registerCurrentRoute({
   method: "post", path: museBindingPath, tags: ["agents"],
-  summary: "Create a short-lived single-use personal Muse pairing ticket",
-  body: z.object({ replaceBindingId: z.uuid().optional(), expectedRevision: z.number().int().positive().optional() }).strict(),
+  summary: "Create a single-use Muse pairing ticket. Fresh v11 tests require the configured owner’s board session.",
+  body: musePairingInputSchema,
   responses: { 201: r.ok(z.object({ bindingId: z.uuid(), generation: z.number().int().positive(), revision: z.number().int().positive(),
-    ticket: z.string(), expiresAt: z.string().datetime(), setupInstruction: z.string(), assetVersion: z.literal(MUSE_ASSET_VERSION) })), ...museManagementErrors },
+    ticket: z.string(), expiresAt: z.string().datetime(), setupInstruction: z.string(), assetVersion: z.literal([MUSE_ASSET_VERSION, MUSE_TASK_ACCESS_ASSET_VERSION]) })), ...museManagementErrors },
 });
 registerCurrentRoute({
   method: "post", path: `${museBindingPath}/verify`, tags: ["agents"],
@@ -15429,8 +15429,10 @@ registerCurrentRoute({
 registerCurrentRoute({
   method: "delete", path: "/api/companies/{companyId}/agents/{agentId}/dot-binding", tags: ["agents"],
   summary: "Revoke a Dot connection and fence its active Andrecomp assignments",
+  description: "Supply expectedBindingId to revoke only the displayed binding. A missing or different binding returns 409. Omit the parameter to revoke the current binding.",
+  query: z.object({ expectedBindingId: z.string().uuid().optional() }),
   responses: { 204: { description: "Dot connection revoked; external stop is unconfirmed" },
-    400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+    400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict },
 });
 
 registerCurrentRoute({
