@@ -35,7 +35,6 @@ const STORES = {
   openai_dot: {binding:"dot_agent_bindings",assignment:"dot_runner_assignments",operation:"dot_runner_operations",mailbox:"dot_mailbox_items",replay:["reserved","admitted"],completed:"completed",pending:"admitted",acceptedAt:"accepted_at"},
   muse: {binding:"muse_agent_bindings",assignment:"muse_runner_assignments",operation:"muse_runner_operations",mailbox:"muse_mailbox_items",replay:["reserved"],completed:"settled",pending:"pending",acceptedAt:"native_accepted_at"},
 } as const;
-const MUSE_OPERATION_HINT = "muse-native-operations";
 const MUSE_FEEDBACK_MESSAGE = "Read and apply each current correction before proposing completion.";
 type Provider=keyof typeof STORES;
 type Database=Db|ExternalAdmissionTransaction;
@@ -75,8 +74,18 @@ function isFutureAssignmentTime(value:unknown):boolean {
 export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:Identity<S>) {
   const receiptSignals = createReceiptSignals();
   const store=STORES[provider];
+  const operationHint = provider === "muse" ? "muse-native-operations" : "dot-native-operations";
+  const operationKey = (companyId: string, runId: string, receiptId = "") =>
+    provider === "muse" ? `${companyId}:${runId}` : `${companyId}:${runId}:${receiptId}`;
   const bindingTable=sql.raw(store.binding),assignmentTable=sql.raw(store.assignment),operationTable=sql.raw(store.operation),mailboxTable=sql.raw(store.mailbox);
-  const ports=new Map<string,{token:symbol;generation:number;send:(command:ExternalProviderOperation)=>Promise<void>;revoke?:()=>Promise<void>;isRunnerConnected?:()=>boolean}>();
+  const ports=new Map<string,{
+    token:symbol;
+    generation:number;
+    send:(command:ExternalProviderOperation)=>Promise<void>;
+    revoke?:()=>Promise<void>;
+    isRunnerConnected?:()=>boolean;
+    activeSends?:Map<string,number>;
+  }>();
   const bindingColumns=sql.raw(`id,company_id AS "companyId",agent_id AS "agentId",generation,operator_id AS "operatorId",status,revoked_at AS "revokedAt",grant_id AS "grantId",${provider==="muse"?"NULL::text":"provider_kind"} AS "providerKind",${provider==="muse"?"client_version":"NULL::text"} AS "clientVersion"`);
   const assignmentColumns=sql.raw(`id,company_id AS "companyId",agent_id AS "agentId",binding_id AS "bindingId",binding_generation AS "bindingGeneration",run_id AS "runId",normalized_session_id AS "normalizedSessionId",turn_id AS "turnId",revision,controller_generation AS "controllerGeneration",status,accept_by AS "acceptBy",expires_at AS "expiresAt",created_at AS "createdAt",${provider==="muse"?"offered_at":"created_at"} AS "offeredAt",${provider==="muse"?"claimed_at":"accepted_at"} AS "claimedAt"`);
   const receiptColumns=sql.raw(`id,company_id AS "companyId",assignment_id AS "assignmentId",request_id AS "requestId",digest,command,status,outcome,${provider==="muse"?"continuation_receipt_id":"NULL::uuid"} AS "continuationReceiptId"`);
@@ -257,9 +266,12 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
     return { status: "rejected", code: MUSE_FEEDBACK_REQUIRED, message: MUSE_FEEDBACK_MESSAGE,
       comments: await unreadMuseFeedback(db, a) };
   }
-  async function forward(row:Receipt) {
+  async function forward(row:Receipt, controller?: { token: symbol; recovery: boolean }) {
     if(!store.replay.some(status=>status===row.status))return;
     const a=await assignment(db,row.assignmentId),port=a&&ports.get(a.runId);if(!a||!port)return;
+    if (controller && controller.token !== port.token) return;
+    const active = port.activeSends;
+    if (!controller?.recovery && active?.has(row.id)) return;
     const command=commandSchema.parse(row.command);
     const send=await db.transaction(tx=>withExecutionAdmission(tx,a.companyId,a.agentId,a.runId,async()=>{
       const b=await currentBinding(tx,a.bindingId,a.bindingGeneration);await assertCurrentAuthority(tx,b);
@@ -285,6 +297,11 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
     }));
     if (send === "feedback_required") receiptSignals.committed(row.id);
     if (send !== true) return;
+    if (active) {
+      if (ports.get(a.runId) !== port) return;
+      if (!controller?.recovery && active.has(row.id)) return;
+      active.set(row.id, (active.get(row.id) ?? 0) + 1);
+    }
     try {
       await port.send(command);
       await db.execute(sql`update ${operationTable} set status=${store.pending},updated_at=now() where id=${row.id}::uuid and status=${provider==="muse"?"dispatched":"reserved"}`);
@@ -313,6 +330,12 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
         receiptSignals.committed(row.id);
       }
       else throw error;
+    } finally {
+      if (active) {
+        const remaining = (active.get(row.id) ?? 1) - 1;
+        if (remaining) active.set(row.id, remaining);
+        else active.delete(row.id);
+      }
     }
   }
   async function reserveNativeOperation(subject:S,authority:Authority,command:ExternalProviderOperation,proof?:{continuationReceiptId:string;continuationPersisted:true},beforeReserve?:NativeOperationOptions["beforeReserve"]) {
@@ -377,8 +400,8 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
       // Only a hint to a running controller. The reservation is durable, the
       // shared listener publishes on outer commit, and forward rechecks all
       // authority. The existing drain still recovers missed notifications.
-      if (provider === "muse" && !ports.has(a.runId)) {
-        publishDatabaseWorkSettled(tx, MUSE_OPERATION_HINT, `${a.companyId}:${a.runId}`);
+      if (!ports.has(a.runId)) {
+        publishDatabaseWorkSettled(tx, operationHint, operationKey(a.companyId, a.runId, created.id));
       }
       return {reserved:created, inserted:true};
     }));
@@ -393,12 +416,11 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
     const {reserved, inserted}=await reserveNativeOperation(subject,authority,command,proof,options?.beforeReserve);
     if (inserted && provider === "muse" && action === "accept") recordMuseHandoff("claim", a.runId, a.offeredAt ?? a.createdAt);
     // The attached native controller is process-local. A request on another
-    // replica cannot forward directly and must cover one owner drain cycle.
-    // Keep local dispatch on its existing fast budget; cross-replica receipt
-    // checks back off to avoid turning the extra window into a DB poll loop.
+    // replica relies on the owner's commit hint or periodic recovery. Only
+    // Muse extends its wait and backs off reads to cover a missed hint.
     const localController=ports.has(authority.assignment.runId);
     const crossReplicaMuseWait=provider==="muse"&&!localController;
-    if(!crossReplicaMuseWait && store.replay.some(status=>status===reserved.status))void forward(reserved).catch(()=>{});
+    if(localController && store.replay.some(status=>status===reserved.status))void forward(reserved).catch(()=>{});
     const localMuseWait = provider === "muse" && localController;
     const runnerConnected = () => ports.get(a.runId)?.isRunnerConnected?.() === true;
     const grokWait = provider === "openai_dot" && b.providerKind === "grok_bot" &&
@@ -478,7 +500,9 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
         if(existing&&checkpoint!==true)throw conflict(provider==="openai_dot"?"Dot bridge checkpoint missing; reconcile external work before continuing.":"Muse target-owned checkpoint missing; reconcile the original execution.");
         const [owner]=await db.select().from(nativeRunFinalizations).where(eq(nativeRunFinalizations.runId,runId));
         if(!owner?.leaseExpiresAt||owner.leaseExpiresAt<=new Date()||ports.has(runId))throw conflict("Native run controller unavailable or already attached.");
-        const token=Symbol(runId);ports.set(runId,{token,generation:owner.controllerGeneration,send,revoke,isRunnerConnected});
+        const token=Symbol(runId);
+        ports.set(runId,{token,generation:owner.controllerGeneration,send,revoke,isRunnerConnected,
+          activeSends: provider === "openai_dot" ? new Map() : undefined });
         try {
           await db.transaction(tx=>withExecutionAdmission(tx,execution.binding.companyId,execution.binding.agentId,runId,async()=>{
             const [binding]=await tx.execute<Binding>(sql`select ${bindingColumns} from ${bindingTable} where id=${ref.bindingId}::uuid for update`);
@@ -508,7 +532,7 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
           try {
             if(ports.get(runId)?.token!==token)return;
             const rows=await db.execute<Receipt>(sql`select o.id,o.company_id as "companyId",o.assignment_id as "assignmentId",o.request_id as "requestId",o.digest,o.command,o.status,o.outcome,${provider==="muse"?sql`o.continuation_receipt_id`:sql`NULL::uuid`} as "continuationReceiptId" from ${operationTable} o join ${assignmentTable} a on a.id=o.assignment_id where a.run_id=${runId}::uuid and o.status in (${sql.join(store.replay.map(status=>sql`${status}`),sql`,`)}) order by o.created_at limit 32`);
-            for(const row of rows){if(ports.get(runId)?.token!==token)break;await forward(row).catch(()=>{});}
+            for(const row of rows){if(ports.get(runId)?.token!==token)break;await forward(row, { token, recovery: true }).catch(()=>{});}
           } finally {
             draining = false;
             if (ports.get(runId)?.token === token) {
@@ -517,11 +541,30 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
             }
           }
         };
-        const unsubscribe = provider === "muse" ? subscribeDatabaseWork(db, MUSE_OPERATION_HINT, (event, hints) => {
-          if (event === "settled" && (!hints || hints.has(`${execution.binding.companyId}:${runId}`))) kick();
-        }) : undefined;
+        const runHint = operationKey(execution.binding.companyId, runId);
+        // A hinted Dot command follows the direct path. A slow send must
+        // neither replay other commands nor hold up the periodic drain.
+        const deliverReservation = async (id: string) => {
+          const [row] = await db.execute<Receipt>(sql`select ${receiptColumns} from ${operationTable}
+            where company_id=${execution.binding.companyId}::uuid and id=${id}::uuid and status='reserved'`);
+          if (row) await forward(row, { token, recovery: false });
+        };
+        const unsubscribe = subscribeDatabaseWork(db, operationHint, (event, hints) => {
+          if (event !== "settled") return;
+          // A reconnect or oversized notification has no per-run hints.
+          if (!hints) { kick(); return; }
+          if (provider === "muse") {
+            if (hints.has(runHint)) kick();
+            return;
+          }
+          for (const hint of hints) {
+            if (!hint.startsWith(runHint)) continue;
+            const id = z.uuid().safeParse(hint.slice(runHint.length));
+            if (id.success) void deliverReservation(id.data).catch(() => {});
+          }
+        });
         kick();
-        return async()=>{unsubscribe?.();if(timer)clearTimeout(timer);if(ports.get(runId)?.token===token)ports.delete(runId);};
+        return async()=>{unsubscribe();if(timer)clearTimeout(timer);if(ports.get(runId)?.token===token)ports.delete(runId);};
       },
       dispatch:async event=>{
         const p=event.payload,b=eventBinding(p);
@@ -566,6 +609,7 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
             }
             return;
           }
+          if (binding.providerKind === "grok_bot" && event.cancellationJournaled) return;
           if(binding.generation!==b.bindingGeneration)throw forbidden("Runner dispatch generation fenced.");
           if (binding.providerKind === "claude_duet" &&
               !(await collectedDuetRuns(tx, b.companyId, b.agentId, b.bindingId, [runId])).has(runId)) {
@@ -578,22 +622,34 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
           const [old]=await tx.execute<Assignment & {projection:Record<string,unknown>}>(sql`select ${assignmentColumns},projection from ${assignmentTable} where run_id=${runId}::uuid and turn_id=${b.turnId}`);
           const projection={...p,binding:b};
           if(old&&externalOperationDigest("tool",old.projection)!==externalOperationDigest("tool",projection))throw conflict("Assignment event changed its immutable projection.");
+          let grokWake: ReturnType<typeof grokRoutineService> | undefined;
+          if (binding.providerKind === "grok_bot") {
+            const [run] = await tx.select({ contextSnapshot: heartbeatRuns.contextSnapshot }).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
+            const routines = grokRoutineService(tx as unknown as Db);
+            if (!isGrokProactiveRequest(run?.contextSnapshot, binding)) {
+              grokWake = routines;
+            } else if (!old && await routines.recoveryNeeded(binding.companyId, binding.agentId)) {
+              return "cancel" as const;
+            }
+          }
           if (!old && provider === "muse") await notifyExternalAgentSettlement(tx, { companyId: b.companyId, bindingId: b.bindingId });
           const [a]=old?[old]:await tx.execute<Assignment>(sql`insert into ${assignmentTable} (company_id,binding_id,binding_generation,run_id,agent_id,normalized_session_id,turn_id,revision,controller_generation,catalog_digest,status,projection,accept_by,expires_at) values (${b.companyId}::uuid,${b.bindingId}::uuid,${b.bindingGeneration},${runId}::uuid,${b.agentId}::uuid,${b.normalizedSessionId},${b.turnId},${b.assignmentRevision},${owner.controllerGeneration},${externalOperationDigest("tool",{tools:p.tools})},'offered',${JSON.stringify(projection)}::jsonb,${new Date(Number(p.acceptByUnixMs)).toISOString()}::timestamptz,${new Date(Number(p.expiresAtUnixMs)).toISOString()}::timestamptz) returning ${assignmentColumns}`);
           if(!a)throw conflict("Assignment creation failed.");
           if (provider === "openai_dot") await notifyDeliveryWork(tx, DELIVERY_QUEUES.dotEvents, `binding:${a.bindingId}`);
           await tx.execute(sql`insert into ${mailboxTable} (company_id,binding_id,binding_generation,assignment_id,kind,source_event_id,"references") values (${a.companyId}::uuid,${a.bindingId}::uuid,${a.bindingGeneration},${a.id}::uuid,'assignment',${event.sourceEventId},${JSON.stringify({assignmentId:a.id,runId,revision:a.revision})}::jsonb) on conflict do nothing`);
           if (provider === "muse" && !old) await publishDeferredMuseChatFeedback(tx, binding, a);
-          if(binding.providerKind==="grok_bot"){
-            const [run]=await tx.select({contextSnapshot:heartbeatRuns.contextSnapshot}).from(heartbeatRuns).where(eq(heartbeatRuns.id,runId));
-            if(!isGrokProactiveRequest(run?.contextSnapshot,binding))await grokRoutineService(tx as unknown as Db).reserve({companyId:binding.companyId,agentId:binding.agentId,bindingId:binding.id,assignmentId:a.id,sourceEventId:event.sourceEventId,kind:"mailbox_updated"});
-          }
+          if (grokWake) await grokWake.reserve({
+            companyId: binding.companyId, agentId: binding.agentId, bindingId: binding.id,
+            assignmentId: a.id, sourceEventId: event.sourceEventId, kind: "mailbox_updated",
+          });
           return old ? undefined : { providerKind: binding.providerKind };
         }));
+        if (offered === "cancel") return offered;
         if (offered) {
           if (offered.providerKind === "grok_bot") grokIntakeOfferSignals(db).committed(runId);
           publishAssignmentProgress();
         }
+        return "acknowledge" as const;
       },
       settle:async event=>{
         const p=event.payload,b=eventBinding(p),requestId=z.uuid().parse(p.requestId),outcome=z.record(z.string(),z.unknown()).parse(p.outcome);
@@ -620,9 +676,11 @@ export function createNativeExternalBroker<S>(db:Db,provider:Provider,identity:I
             // the same fact must preserve later work and its original evidence.
             return;
           }
-          if (provider === "muse") await notifyExternalAgentSettlement(tx, { companyId: a.companyId, bindingId: a.bindingId });
+          const retiredRead = provider === "muse" && a.status === "fenced" && op.status === "retired_read";
+          if (provider === "muse" && !retiredRead) await notifyExternalAgentSettlement(tx, { companyId: a.companyId, bindingId: a.bindingId });
           if (provider === "openai_dot") await notifyDeliveryWork(tx, DELIVERY_QUEUES.dotEvents, `binding:${a.bindingId}`);
           await tx.execute(sql`update ${operationTable} set status=${provider==="muse"&&outcome.status==="rejected"?"rejected":store.completed},outcome=${JSON.stringify(outcome)}::jsonb,source_event_id=${event.sourceEventId},updated_at=now() where id=${op.id}::uuid`);
+          if (retiredRead) return;
           if (binding.providerKind === "claude_duet" && (binding.generation !== a.bindingGeneration || binding.revokedAt
               || duetRun?.status !== "running" || assignmentStopRequested(duetRun.resultJson))) {
             if (a.status === "offered" || a.status === "accepted") {

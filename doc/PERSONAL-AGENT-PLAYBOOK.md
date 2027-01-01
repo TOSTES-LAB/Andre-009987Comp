@@ -17,6 +17,12 @@ grade the result. An **intake task** records a new request for the agent itself
 to do managed work. A **receipt** records the outcome of one operation so the
 caller can recover it after a lost response.
 
+For Dot, Grok Bot and Claude Duet, retry delegated work with its original
+request UUID and inputs. Uppercase and lowercase spellings of the same
+UUID identify one request on that connection. Use a new UUID for new work.
+If Andrecomp finds multiple older tasks or receipts for that UUID, inspect
+the existing tasks and runs before continuing.
+
 | Request in the agent's conversation | Route | What to verify in Andrecomp |
 | --- | --- | --- |
 | “Who owns ENG-42 and what did they say last?” | Read the current task and comments directly. | The answer reflects the latest visible data. No new task, run or workspace. |
@@ -134,7 +140,9 @@ even if the previous run finishes stopping later.
 The prompt asks Duet to check
 `andrecomp_duet_capabilities`, then `andrecomp_duet_inbox`. Use
 `andrecomp_duet_pick_up` with the exact queued run ID. An existing offer
-can be read and accepted directly. Retry with the same IDs. A pickup receipt
+can be read and accepted directly. Retry with the same IDs. Andrecomp returns
+the stored run UUID in lowercase. Changing the case of the UUID on a retry
+reuses the same pickup receipt. A pickup receipt
 belongs to one binding generation and only authorizes dispatch. Runner still
 enforces checkout, approval, budget, tool and completion rules. A queued
 message, an offered assignment and a saved reply are distinct states.

@@ -296,8 +296,12 @@ fill in `arguments.summary` with the exact answer. Sending `satisfiedContract`
 claims the objective and every criterion for that revision are satisfied,
 with no remaining work, evidence or verification. Use this only when true.
 The supplied request ID is for finish. Andrecomp derives stable acceptance
-and report IDs and checks the claim against the current offer. Clients can
-still send the full report and three IDs.
+and report IDs and checks the claim against the current offer. For new
+short replies, changing only the letter case of either UUID keeps the
+same operations. Always copy the original IDs on retry. Older releases
+used the UUID spelling to derive the operation IDs, so recovering an
+older reply can require the original spelling. Clients can still send
+the full report and three IDs.
 
 If the combined call returns `pending`, use `andrecomp_grok_operation_status`
 with the assignment ID and the `requestId` from that receipt. Acceptance
@@ -475,7 +479,10 @@ tab. Retry does not clear a hold or verify the routine.
 
 New assignments remain in the durable queue while the Grok connection is
 unverified, revoked, or held for recovery. Readiness is checked before claiming
-a new run or allocating its Runner. Already-admitted session reconciliation
+a new run or allocating its Runner. If a recovery hold starts during preparation,
+Andrecomp also blocks the new offer before it reaches the waiting Grok conversation,
+even when that conversation requested the work and needs no webhook.
+Already-admitted session reconciliation
 keeps its recorded authority; it does not gain permission to start new work.
 A configured AI connection pool selects its own provider. Its native tasks use
 the pool's normal admission checks and do not require an unused Grok connection.

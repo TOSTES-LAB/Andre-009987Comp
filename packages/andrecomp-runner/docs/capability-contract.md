@@ -153,8 +153,8 @@ The skill/reference inventory and eval cases are the only normative behavior sou
 | skill:skills/andrecomp/references/api-reference.md:approvals-costs-activity-dashboard:1614 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1614 |
 | skill:skills/andrecomp/references/api-reference.md:secrets:1636 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1636 |
 | skill:skills/andrecomp/references/api-reference.md:agent-secret-proposals:1649 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1649 |
-| skill:skills/andrecomp/references/api-reference.md:agent-secret-access:1749 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1749 |
-| skill:skills/andrecomp/references/api-reference.md:common-mistakes:1789 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1789 |
+| skill:skills/andrecomp/references/api-reference.md:agent-secret-access:1753 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1753 |
+| skill:skills/andrecomp/references/api-reference.md:common-mistakes:1793 | optional_agent_tool | skills/andrecomp/references/api-reference.md:1793 |
 | skill:skills/andrecomp/references/artifacts.md:generated-artifacts-and-work-products:1 | always_agent_tool | skills/andrecomp/references/artifacts.md:1 |
 | skill:skills/andrecomp/references/artifacts.md:workspace-only-file-references:15 | optional_agent_tool | skills/andrecomp/references/artifacts.md:15 |
 | skill:skills/andrecomp/references/company-skills.md:company-skills-workflow:1 | optional_agent_tool | skills/andrecomp/references/company-skills.md:1 |
