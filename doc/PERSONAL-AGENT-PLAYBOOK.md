@@ -61,7 +61,7 @@ design target. Discover the connected account's actual tools and test them.
 | --- | --- | --- |
 | [Grok Bot](grok-bot-agent.md#asking-grok-about-andrecomp) | Agent MCP can search and read tasks, read a document, list agents, people and projects, and create, comment on or update tasks. | A verified routine webhook wakes Grok. Grok calls back on `/mcp/runner` to acknowledge and retrieve the offer. |
 | [Dot](openai-dot-runner.md#using-andrecomp-from-a-dot-conversation) | Agent MCP can list assigned tasks, search and read visible tasks and documents, find people, agents and projects, and create, comment on or update tasks. | A signed MCP Event prompts Dot to check its mailbox on `/mcp/runner`. |
-| [Claude Duet](#claude-duet) | The named agent can read visible tasks and documents, find people, agents and projects, and create, comment on or edit tasks. | Manual pickup. The operator asks Duet to check its Andrecomp inbox. Only a request from the authorized connector releases that run to Runner. |
+| [Claude Duet](#claude-duet) | The named agent can read visible tasks and documents, find people, agents and projects, and create, comment on or edit tasks. | Manual pickup. The operator sends Duet the selected run's pickup prompt. Only a request from the authorized connector releases that run to Runner. |
 | [Muse](muse-personal-agent.md) | The authenticated receiver supports task list, search, details, history, document reads, unassigned task creation and comments. | A detector signals available work. The authenticated worker retrieves the mailbox and accepts work. |
 
 Keep provider discovery, wake verification, credentials and payloads in the
@@ -130,6 +130,9 @@ If the offer expires, changes or stays pending, refresh Andrecomp. Copy a
 prompt again only if the original turn still shows **Copy pickup prompt**.
 If you see **Claude Duet offer expired**, wait for the run to end or use
 **Stop**. The offer can no longer be accepted.
+If the run loses the task or review, **Claude Duet assignment unavailable**
+replaces the pickup prompt. Use **View run** to check the original run.
+Wait for it to end or use **Stop**.
 Do not substitute a different queued turn. Stop in the composer targets the
 current turn. Once Andrecomp records Stop, the turn loses its pickup
 prompt and shows **Stopping in Andrecomp** while cancellation settles.
@@ -137,10 +140,13 @@ Check Claude separately for work that may continue. Other queued turns
 keep their own prompts. A `/new` sent after Stop can start a new session
 even if the previous run finishes stopping later.
 
-The prompt asks Duet to check
-`andrecomp_duet_capabilities`, then `andrecomp_duet_inbox`. Use
-`andrecomp_duet_pick_up` with the exact queued run ID. An existing offer
-can be read and accepted directly. Retry with the same IDs. Andrecomp returns
+The prompt checks the agent, readiness and current assignment with
+`andrecomp_duet_capabilities`. If another run is active, wait. If no assignment
+is active, use `andrecomp_duet_pick_up` directly with the selected run ID.
+Use `andrecomp_duet_inbox` for discovery only when no run was specified and
+no assignment is active. Read the matching assignment with `andrecomp_duet_read`
+and use `andrecomp_duet_accept` only if it is still offered. Check for corrections
+before finishing. Retry with the same IDs. Andrecomp returns
 the stored run UUID in lowercase. Changing the case of the UUID on a retry
 reuses the same pickup receipt. A pickup receipt
 belongs to one binding generation and only authorizes dispatch. Runner still
@@ -198,6 +204,11 @@ authorize the replacement connection.
 5. Use [Runner](RUNNER-INTEGRATION-PLAYBOOK.md) for delegated work. Reuse
    the admitted assignment across calls. Honor Stop and revocation before
    late effects. Record exactly which remote actions can still be running.
+
+When a sandbox plugin is recovering from a startup timeout, a new lease
+request waits for the plugin to be ready and its worker to be running.
+It uses the normal worker startup window (five seconds by default).
+This wait does not spend an additional chat retry.
 
 If the sandbox plugin worker is unavailable before dispatch, Andrecomp can
 retry setup for a single direct chat message to Dot, Muse or Claude Duet.

@@ -14,9 +14,8 @@ For future questions, use the direct Andrecomp read tools and include a task lin
 }
 
 export function duetPickupPrompt(agentId: string, runId?: string) {
-  // An offer can already exist while the inbox points to a different queued run.
   const target = runId
-    ? `Only work on run ${runId}. Check andrecomp_duet_inbox for updates to this run. If assignment.runId matches ${runId} in the capabilities response, use that assignment. If another assignment is active, stop. Tell me to wait for that work to finish, then check the original task or chat in Andrecomp. Otherwise call andrecomp_duet_pick_up with runId ${runId} even if the inbox shows a different run or no queued work.`
+    ? `Only work on run ${runId}. If assignment.runId matches ${runId} in the capabilities response, use that assignment. If another assignment is active, stop. Tell me to wait for that work to finish, then check the original task or chat in Andrecomp. If there is no assignment, call andrecomp_duet_pick_up with runId ${runId} directly.`
     : "Use the current assignment if present. Otherwise call andrecomp_duet_inbox. If there is no pendingPickup, stop. Call andrecomp_duet_pick_up with pendingPickup.runId.";
   return `Call andrecomp_duet_capabilities. Unless agentId is ${agentId} and ready is true, stop and ask me to check the Claude Duet connection in Andrecomp. ${target}
 

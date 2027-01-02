@@ -74,7 +74,9 @@ export function assertDuetQuestion(input: Record<string, unknown>) {
 export const duetInstructions =
   "Use the direct Andrecomp tools for questions and ordinary task changes. Reuse the same request ID and arguments on retry. " +
   "If a tool is unavailable or denied, explain why and stop. For delegated work, use andrecomp_duet_request_work for an eligible assigned task or andrecomp_duet_request_turn for new work. " +
-  "Check andrecomp_duet_inbox when asked to collect work. For andrecomp_duet_pick_up use only the requested runId. Use pendingPickup.runId only if the user did not specify a run. Follow the receipt instructions. " +
+  "When asked to collect work, call andrecomp_duet_capabilities. Stop if not ready or the agent differs. " +
+  "For an active assignment, stop if the user requested a different run than assignment.runId. Otherwise use andrecomp_duet_read with assignment.id as assignmentId. Use andrecomp_duet_accept only if still offered. " +
+  "If no assignment is active, call andrecomp_duet_pick_up directly with the requested runId. Use andrecomp_duet_inbox to find pendingPickup.runId only if no run was specified and no assignment is active. Follow the receipt instructions. " +
   "Follow the assignment’s completion instructions, honor corrections, approvals and Stop, and use your own tools under their existing permissions. " +
   "There is no automatic wake. Provider usage and costs are unavailable.";
 

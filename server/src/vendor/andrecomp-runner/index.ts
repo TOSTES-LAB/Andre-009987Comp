@@ -137,6 +137,7 @@ export const inspectStagedRunAttachment = runner.inspectStagedRunAttachment;
 export const inspectRetainedRunInstructions = runner.inspectRetainedRunInstructions;
 export const inspectStagedRunAttachmentHeader = runner.inspectStagedRunAttachmentHeader;
 export const inspectReconcilableSuspendReceiptState = runner.inspectReconcilableSuspendReceiptState;
+export const isDefinitivelyFailedRecoveryProbeDrainCommand = runner.isDefinitivelyFailedRecoveryProbeDrainCommand;
 export type ReconcilableSuspendReceipt = import("@andrecomp/andrecomp-runner").ReconcilableSuspendReceipt;
 export type StagedRunAttachment = import("@andrecomp/andrecomp-runner").StagedRunAttachment;
 export const readRunnerdArtifactBinding = runner.readRunnerdArtifactBinding;

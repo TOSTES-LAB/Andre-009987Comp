@@ -34,16 +34,21 @@ for request routing and qualification across providers.
    previewing consumes no code and creates no grant. No operator sign-in in Dot’s browser is
    needed. The personal `/mcp/andrecomp` connection
    cannot execute as Dot.
-   If Dot cannot add the plugin, expand **Set up the plugin manually** in the
-   invitation or runtime settings. Follow the ChatGPT Plugins and OAuth steps
-   there. Once you allow access, the invitation shows **Copy verification prompt**
-   while it waits for Dot to enable or confirm task updates. In Runtime settings,
-   find this action under **Finish setup in Dot**. Send the prompt in your Dot
-   conversation with the connected plugin attached. It verifies event delivery
-   without another pairing code, avatar import or standing permission to reply
-   in chat. Only the signed-in person who paired this Dot can copy that prompt.
-   Other operators can see the connection status and ask that person to finish
-   verification. If Andrecomp
+   You can start directly with **Set up the plugin manually** in the
+   invitation. Follow the ChatGPT Plugins and OAuth steps there, then use
+   **Copy pairing code** for Andrecomp’s authorization page. After you allow
+   access, return to the invitation and choose **Copy manual setup prompt**.
+   Send it with the connected plugin attached. This one setup message verifies
+   task updates, requests the initial avatar import, and provides instructions
+   for future chat requests. If the clipboard is unavailable, select the
+   visible code or prompt and copy it yourself. The code belongs on Andrecomp’s
+   authorization page.
+   If you originally sent the full setup prompt or are finishing from Runtime,
+   use **Copy verification prompt** if Dot still needs to confirm task updates.
+   This action verifies event delivery and preserves the existing chat
+   instructions and avatar. Only the signed-in person who paired this Dot can
+   copy these prompts. Other operators can see the connection status and ask
+   that person to finish verification. If Andrecomp
    reports that authorization is no longer valid, open this agent’s
    **Harness / Runtime** settings. Choose **Revoke connection**, then **Pair Dot**
    to authorize a new connection before retrying any expired test event.
@@ -189,6 +194,10 @@ slots are busy. The worker waits for active deliveries on shutdown and checks
 the durable queue again on startup.
 
 Events contain mailbox references. A successful webhook only records delivery.
+Before sending or retrying a callback for an assignment or follow-up, Andrecomp
+checks that the run still owns the visible task and has not stopped. It also
+filters follow-ups already consumed by the current run. Authority revocation
+notices still use the verified connection so Dot can observe a Stop.
 If an assignment still needs acceptance 45 seconds after delivery, Andrecomp
 can send one reminder with a fresh mailbox cursor for the same assignment.
 If an acceptance is pending or its outcome is unknown, Andrecomp waits and
@@ -271,9 +280,10 @@ any other action. Existing permission and approval requirements apply.
 Pass the assignment ID, the completed `andrecomp_finish` report for
 the exact completion contract, a stable `reportRequestId` and a distinct
 finish `requestId`. Andrecomp binds acceptance to that exact proposal.
-Runner records acceptance, the report and finish separately. When the Runner
-is connected to the server handling the request, Andrecomp shares one
-12-second receipt wait budget across all three phases.
+Runner records acceptance, the report and finish separately. These phases
+share a 12-second receipt wait budget. If the server handling the request
+has no local controller, it waits up to 2.5 seconds per phase within this
+budget. This gives the owning server time to recover a missed notification.
 After a lost response, repeat the same call with identical arguments.
 If the original finishes during the retry, Andrecomp checks the pairing
 and returns the saved result only for the same request IDs and report.
@@ -289,10 +299,10 @@ Dot can call `andrecomp_dot_finish` once after explicit acceptance if the
 tool schema supports `report`. Pass the
 `andrecomp_finish` name and arguments as `report`, a stable `reportRequestId`,
 and a distinct stable finish `requestId`. Andrecomp validates the report and
-passes its canonical result to Runner to finish the turn. When Runner is
-connected to the server handling the request, the report and finish share one
-12-second receipt wait budget. If a retry overlaps completion, the same
-pairing, request IDs and report recover the saved result.
+passes its canonical result to Runner to finish the turn. The report and
+finish share the same 12-second wait budget. The 2.5-second limit per
+phase applies when the server has no local controller. If a retry overlaps
+completion, the same pairing, request IDs and report recover the saved result.
 Use this path for simple replies that require no evidence, files, verification,
 or continuation.
 
@@ -683,9 +693,9 @@ status `paused` does not require an operator resume in these states. The live
 checks continue until the binding and agent lifecycle are both ready. A manual
 pause or pending hire approval still blocks setup.
 
-Enable **OpenAI Dot**, then choose **New Agent → Invite an external agent → Dot**. Copy the setup prompt into your Dot. Andrecomp creates a scoped Runner agent and watches connection, event subscription, and a harmless event round trip. If your company requires hire approval, approve the agent before copying its pairing prompt. The test event is sent automatically after the callback is verified; Retry test event remains available if confirmation times out.
+Enable **OpenAI Dot**, then choose **New Agent → Invite an external agent → Dot**. Send the setup prompt to your Dot, or choose the manual plugin steps first. Andrecomp creates a scoped Runner agent and watches connection, event subscription, and a harmless event round trip. If your company requires hire approval, approve the agent before copying its pairing prompt. The test event is sent automatically after the callback is verified; Retry test event remains available if confirmation times out.
 
-Event subscriptions last up to 24 hours. Runtime and an open invitation recheck the connection when the last active subscription is due to expire. If it expires, Dot stays paired but cannot start new work. When the agent is idle, the person who paired it can choose **Copy renewal prompt** in Runtime or the open invitation. Send the prompt in the Dot conversation that uses the existing private plugin. It checks the pairing before asking Dot to renew `andrecomp.dot.mailbox_updated` with the existing callback and schedules. The connection status updates automatically after renewal.
+Event subscriptions last up to 24 hours. Runtime and an open invitation recheck the connection when the last active subscription is due to expire. If it expires, Dot stays paired but cannot start new work. When the agent is idle, the person who paired it can choose **Copy renewal prompt** in Runtime or the open invitation. Send the prompt in the Dot conversation that uses the existing private plugin. It checks the pairing before asking Dot to renew `andrecomp.dot.mailbox_updated` with the existing callback and schedules. The connection status updates automatically after renewal. If the subscription expires or stops during Runner startup, Andrecomp checks it again before creating a new offer. Renew task updates and retry the saved run. Work that was already offered keeps its existing pickup deadline.
 
 Reopen setup in the same tab after a reload to finish the same invitation, even if Dot became ready while the page was closed. The tab remembers only the agent ID for the signed-in operator and company until **Done** or **Back**. Andrecomp checks that the pairing code is current before copying it. An existing code stays valid until it expires, is used, or is replaced. If setup needs hire approval and its link is missing, use **Refresh approval** in the invitation. The browser keeps the prompt only in page memory. Use a prompt you already copied or choose **Create a new prompt** to replace it. The original window renews an expired code automatically when it still owns the pending prompt. A failed renewal offers a retry. If a newly issued code is already expired, check the device clock and choose **Create a new prompt** to try again. Hermes and Other continue to use the ordinary external-agent invitation flow.
 
