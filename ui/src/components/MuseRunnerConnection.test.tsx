@@ -81,6 +81,25 @@ describe("Muse connection settings", () => {
     return Array.from(document.querySelectorAll("button")).find(button => button.textContent === text)!;
   }
 
+  it.each([false, true])("explains termination and keeps Muse connection evidence with live=%s", async live => {
+    const terminal = { ...snapshot, agentStatus: "terminated", agentLifecycleState: "cleaning_up",
+      canConfigureConnection: false,
+      binding: live ? { ...snapshot.binding!, status: "ready", credentialState: "active",
+        cleanup: { ...snapshot.binding!.cleanup, pending: false, attestationEligible: false } } : snapshot.binding,
+    } satisfies MuseConnection;
+    connection.mockResolvedValue(terminal);
+    await act(async () => queryClient.invalidateQueries({ queryKey: ["muse-binding"] }));
+    await vi.waitFor(() => expect(host.textContent).toContain("Andrecomp is cleaning up this agent"));
+    expect(host.textContent).toContain("Background reply verified");
+    expect(host.textContent).not.toContain("Resolve this agent’s setup or approval blocker");
+    expect(button("Connect Muse")).toBeUndefined();
+    expect(button("Repair connection")).toBeUndefined();
+    if (live) expect(button("Disconnect").disabled).toBe(false);
+    else expect(button("Record detector removal observation").disabled).toBe(false);
+    expect(button("Refresh").disabled).toBe(false);
+    expect(pair).not.toHaveBeenCalled();
+  });
+
   function input(label: string) {
     return host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
   }
@@ -104,7 +123,7 @@ describe("Muse connection settings", () => {
     });
   }
 
-  it("explains original Todo offers on v11 and safe recovery on v10 after 341 seconds without contact", async () => {
+  it("explains original Todo and chat offers on v11 and safe recovery on v10 after 341 seconds without contact", async () => {
     expect(host.textContent).not.toContain("request or safety notice");
     const binding = {
       ...snapshot.binding!, status: "ready", credentialState: "active",
@@ -120,6 +139,9 @@ describe("Muse connection settings", () => {
     expect(host.textContent).toContain("Offer task in Muse on the queued Todo");
     expect(host.textContent).toContain("when they created it");
     expect(host.textContent).toContain("Later assignments");
+    expect(host.textContent).toContain("Offer message in Muse");
+    expect(host.textContent).toContain("a single original text message they sent directly to this agent");
+    expect(host.textContent).toContain("Edits, attachments, resets and combined requests don’t qualify");
     expect(host.textContent).toContain("keep the original request queued");
     expect(host.textContent).toContain("Don’t resend it");
     expect(recovery()?.href).toBe("https://github.com/TOSTES-LAB/Andre-009987Comp/blob/master/doc/muse-personal-agent.md#when-background-checks-stop");
@@ -129,7 +151,7 @@ describe("Muse connection settings", () => {
     connection.mockResolvedValue({ ...snapshot, agentStatus: "idle", binding: { ...binding, clientVersion: "10" } });
     await act(async () => button("Refresh").click());
     await vi.waitFor(() => expect(host.textContent).toContain("v10 waits for detector checks"));
-    expect(host.textContent).not.toMatch(/Offer task in Muse|Later assignments/);
+    expect(host.textContent).not.toMatch(/Offer task in Muse|Offer message in Muse|Later assignments/);
     expect(host.textContent).toContain("Keep the original request queued");
     expect(recovery()).not.toBeNull();
     expect(host.querySelector('a[href$="#testing-the-v11-candidate"]')?.textContent).toContain("v11");
@@ -448,9 +470,10 @@ describe("Muse connection settings", () => {
 
     await act(async () => button("Refresh").click());
     await vi.waitFor(() => expect(button("Copy setup prompt")).toBeDefined());
-    connection.mockResolvedValue({ ...pending, canConfigureConnection: false });
+    connection.mockResolvedValue({ ...pending, agentStatus: "paused", agentLifecycleState: "paused", canConfigureConnection: false });
     await act(async () => button("Refresh").click());
-    await vi.waitFor(() => expect(button("Repair connection").disabled).toBe(true));
+    await vi.waitFor(() => expect(host.textContent).toContain("Resume this agent in Andrecomp"));
+    expect(button("Repair connection")).toBeUndefined();
     expect(button("Copy setup prompt")).toBeUndefined();
     expect(pair).toHaveBeenCalledTimes(1);
   });

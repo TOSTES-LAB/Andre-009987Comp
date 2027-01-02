@@ -12,7 +12,7 @@ import request from "supertest";
 import { and, eq } from "drizzle-orm";
 import { inUuidArray } from "../database-id-filter.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { createDb, agents, approvals, principalPermissionGrants, authUsers, companies, companyMemberships, dotAgentBindings, dotRunnerAssignments, dotRunnerOperations, dotMailboxItems, activityLog, environments, heartbeatRuns, issues, nativeRunFinalizations, mcpEventSubscriptions, mcpOauthClients, mcpOauthGrants, plugins, builtInManagedResources } from "@andrecomp/db";
+import { createDb, agents, approvals, principalPermissionGrants, authUsers, companies, companyMemberships, dotAgentBindings, museAgentBindings, dotRunnerAssignments, dotRunnerOperations, dotMailboxItems, activityLog, environments, heartbeatRuns, issues, nativeRunFinalizations, mcpEventSubscriptions, mcpOauthClients, mcpOauthGrants, plugins, builtInManagedResources } from "@andrecomp/db";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { meterDatabaseStatements } from "./helpers/database-statement-meter.js";
 import { dotInvitationService } from "../services/dot-invitations.js";
@@ -243,6 +243,85 @@ it("atomically resumes one pending invite across retries and never persists a pa
   expect(JSON.stringify(logs)).not.toContain(code.pairingCode);
   expect(JSON.stringify(await service.resume(f.companyId, f.userId))).not.toContain(code.pairingCode);
 });
+it.each(["openai_dot", "grok_bot", "muse", "claude_duet"] as const)(
+  "reuses a saved %s invitation across tabs until teardown ends", async provider => {
+    const f = await fixture();
+    const other = await fixture();
+    const settings = instanceSettingsService(db);
+    const flags = await settings.getExperimental();
+    await settings.updateExperimental({ enableGrokBot: true, enableMuse: true, enableClaudeDuet: true, enableNativeRunner: true });
+    try {
+      const service = provider === "muse" ? museInvitationService(db) : dotInvitationService(db, provider);
+      const input = { name: "Pending agent", role: "general" as const };
+      const create = () => service.create(f.companyId, f.userId, input);
+      const invite = await create();
+      const agentId = invite.agent.id;
+      const activity = () => db.select().from(activityLog).where(and(eq(activityLog.companyId, f.companyId),
+        eq(activityLog.action, "agent.hire_created")));
+      const companyAgents = () => db.select().from(agents).where(eq(agents.companyId, f.companyId));
+      await db.update(agents).set({ visibility: "private", privacyOwnerUserId: other.userId }).where(eq(agents.id, agentId));
+      expect(await service.resume(f.companyId, f.userId)).toBeNull();
+      await db.update(agents).set({ visibility: "open", privacyOwnerUserId: null }).where(eq(agents.id, agentId));
+
+      for (const lifecycleState of ["terminating", "cleaning_up"] as const) {
+        await db.update(agents).set({ lifecycleState, status: "terminated" }).where(eq(agents.id, agentId));
+        const [resumed, retried] = await Promise.all([service.resume(f.companyId, f.userId), create()]);
+        expect(await companyAgents()).toHaveLength(1);
+        expect(retried.agent.id).toBe(agentId);
+        expect(resumed?.agent).toMatchObject({ id: agentId, status: "terminated" });
+        expect(retried.binding).toBeNull();
+        expect(await activity()).toHaveLength(1);
+        expect(await service.resume(f.companyId, other.userId)).toBeNull();
+        expect(await service.resume(other.companyId, f.userId)).toBeNull();
+      }
+
+      await db.update(agents).set({ visibility: "private", privacyOwnerUserId: other.userId }).where(eq(agents.id, agentId));
+      expect(await service.resume(f.companyId, f.userId)).toBeNull();
+      await db.update(agents).set({ visibility: "open", privacyOwnerUserId: null }).where(eq(agents.id, agentId));
+
+      const readyBinding = { companyId: f.companyId, agentId, operatorId: f.userId, status: "ready" as const };
+      if (provider === "muse") {
+        await db.insert(museAgentBindings).values(readyBinding);
+      } else {
+        await db.insert(dotAgentBindings).values({ ...readyBinding, providerKind: provider });
+      }
+      expect(await service.resume(f.companyId, f.userId)).toMatchObject({ agent: { id: agentId }, binding: { status: "ready" } });
+      expect((await create()).agent.id).toBe(agentId);
+      expect(await activity()).toHaveLength(1);
+      await db.update(agents).set({ status: "idle", lifecycleState: "ready" }).where(eq(agents.id, agentId));
+      expect(await service.resume(f.companyId, f.userId)).toBeNull();
+      if (provider === "muse") {
+        await db.delete(museAgentBindings).where(eq(museAgentBindings.agentId, agentId));
+      } else {
+        await db.delete(dotAgentBindings).where(eq(dotAgentBindings.agentId, agentId));
+      }
+
+      for (const lifecycleState of ["rejected", "terminated"] as const) {
+        await db.update(agents).set({ lifecycleState, status: "terminated" }).where(eq(agents.id, agentId));
+        expect(await service.resume(f.companyId, f.userId)).toBeNull();
+      }
+      const replacement = await create();
+      expect(replacement.agent.id).not.toBe(agentId);
+      expect(await companyAgents()).toHaveLength(2);
+      expect(await activity()).toHaveLength(2);
+    } finally {
+      await settings.updateExperimental({ enableGrokBot: flags.enableGrokBot, enableMuse: flags.enableMuse,
+        enableClaudeDuet: flags.enableClaudeDuet, enableNativeRunner: flags.enableNativeRunner });
+    }
+  },
+);
+
+it("does not complete an invitation from mutable metadata once its agent is closing", async () => {
+  const f = await fixture();
+  const [closing] = await db.insert(agents).values({ companyId: f.companyId, name: "Closing agent",
+    status: "terminated", lifecycleState: "cleaning_up", adapterType: "andrecomp_runner",
+    adapterConfig: { provider: "openai_dot" }, metadata: { dotInvitation: { operatorId: f.userId } },
+    lifecycleOperation: { id: randomUUID(), responsibleUserId: f.userId, attempts: 0, hostComplete: false, completedPluginIds: [] } }).returning();
+  const service = dotInvitationService(db);
+  expect(await service.resume(f.companyId, f.userId)).toBeNull();
+  expect((await service.create(f.companyId, f.userId)).agent.id).not.toBe(closing!.id);
+});
+
 it("reuses a committed hire when invitation completion must retry", async () => {
   const f = await fixture(true);
   const actual = await vi.importActual<typeof import("../services/activity-log.js")>("../services/activity-log.js");
@@ -320,11 +399,14 @@ it("keeps invite routes company-scoped and denies viewers and agent actors", asy
 
 it("keeps a replacement Dot binding when a stale Runtime page disconnects", async () => {
   const { companyId, userId } = await fixture();
+  const other = randomUUID();
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.actor = { type: "board", source: "session", userId, companyIds: [companyId],
-      memberships: [{ companyId, membershipRole: "owner", status: "active" }] };
+    const actor = req.headers["x-test-actor"];
+    req.actor = { type: "board", source: actor === "local" ? "local_implicit" : actor === "support" ? "cloud_tenant" : "session",
+      supportSession: actor === "support", userId: actor === "other" ? other : userId, companyIds: [companyId],
+      memberships: [{ companyId, membershipRole: actor === "viewer" ? "viewer" : "owner", status: "active" }] };
     next();
   });
   app.use(dotRunnerRoutes(db));
@@ -335,6 +417,14 @@ it("keeps a replacement Dot binding when a stale Runtime page disconnects", asyn
   const invited = await api.post(`/companies/${companyId}/dot-invitations`).send({}).expect(200);
   const path = `/companies/${companyId}/agents/${invited.body.agent.id}/dot-binding`;
   const original = await api.post(path).send({}).expect(201);
+  const pending = (await api.get(path).expect(200)).body.binding;
+  expect(pending).toMatchObject({ id: original.body.bindingId, status: "pairing", pairingOperatorId: userId });
+  expect(pending).not.toHaveProperty("pairingCode");
+  for (const actor of ["viewer", "other", "local", "support"]) {
+    const state = (await api.get(path).set("x-test-actor", actor).expect(200)).body.binding;
+    expect(state.id).toBe(original.body.bindingId);
+    expect(state).not.toHaveProperty("pairingOperatorId");
+  }
   const replacement = await api.post(path).send({ replaceBindingId: original.body.bindingId }).expect(201);
   await api.delete(path).query({ expectedBindingId: original.body.bindingId }).expect(409);
   expect((await api.get(path).expect(200)).body.binding).toMatchObject({ id: replacement.body.bindingId, status: "pairing" });
@@ -375,6 +465,7 @@ it("limits Dot verification and subsequent chat pickup to the authenticated pair
   const read = async (actor = "operator") => (await request(app)
     .get(`/companies/${companyId}/agents/${agent.id}/dot-binding`).set("x-test-actor", actor).expect(200)).body.binding;
   const verifying = await read();
+  expect(verifying).not.toHaveProperty("pairingOperatorId");
   await db.update(mcpOauthGrants).set({ revokedAt: now }).where(eq(mcpOauthGrants.id, grant.id));
   expect(await read()).toMatchObject({ connected: true, setupVerification: "reconnect" });
   expect((await read("other")).setupVerification).toBe("operator_required");
@@ -441,12 +532,14 @@ it("keeps Duet opt-in, resumes one named invitation and fences stale and cross-p
   const settings = instanceSettingsService(db);
   const initial = await settings.getExperimental();
   expect(initial.enableClaudeDuet).toBe(false);
+  const other = randomUUID();
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     const mode = req.headers["x-test-actor"];
     req.actor = mode === "agent" ? { type: "agent", agentId: randomUUID(), companyId: f.companyId }
-      : { type: "board", source: "session", userId: f.userId, companyIds: [f.companyId],
+      : { type: "board", source: mode === "support" ? "cloud_tenant" : "session", supportSession: mode === "support",
+        userId: mode === "other" ? other : f.userId, companyIds: [f.companyId],
         memberships: [{ companyId: f.companyId, membershipRole: mode === "viewer" ? "viewer" : "owner", status: "active" }] };
     next();
   });
@@ -481,10 +574,25 @@ it("keeps Duet opt-in, resumes one named invitation and fences stale and cross-p
     currentResource = resource;
     expect((await request(app).get(bindingPath).expect(200)).body.canManageBinding).toBe(true);
     const first = await request(app).post(bindingPath).send({}).expect(201);
-    const other = randomUUID();
     await db.insert(authUsers).values({ id: other, name: "Private owner", email: other + "@example.test", createdAt: new Date(), updatedAt: new Date() });
     await db.insert(companyMemberships).values({ companyId: f.companyId, principalType: "user",
       principalId: other, membershipRole: "owner", status: "active" });
+    await db.insert(principalPermissionGrants).values(["agents:create", "agents:configure"].map(permissionKey => ({
+      companyId: f.companyId, principalType: "user", principalId: other, permissionKey,
+    })));
+    const editor = await request(app).get(bindingPath).set("x-test-actor", "other").expect(200);
+    expect(editor.body).toMatchObject({ canManageBinding: true, canConfigureConnection: true,
+      binding: { id: first.body.bindingId, status: "pairing" } });
+    expect(editor.body.binding).not.toHaveProperty("pairingOperatorId");
+    expect(JSON.stringify(editor.body)).not.toContain(f.userId);
+    expect(JSON.stringify(editor.body)).not.toContain(first.body.pairingCode);
+    await request(app).post(bindingPath).set("x-test-actor", "other").send({ replaceBindingId: first.body.bindingId }).expect(409);
+    expect((await request(app).get(bindingPath).expect(200)).body.binding)
+      .toMatchObject({ id: first.body.bindingId, pairingOperatorId: f.userId });
+    expect((await request(app).get(path).expect(200)).body.binding).not.toHaveProperty("pairingOperatorId");
+    const support = await request(app).get(bindingPath).set("x-test-actor", "support").expect(200);
+    expect(support.body.binding).not.toHaveProperty("pairingOperatorId");
+    await request(app).post(bindingPath).set("x-test-actor", "support").send({ replaceBindingId: first.body.bindingId }).expect(403);
     await db.update(agents).set({ visibility: "private", privacyOwnerUserId: other }).where(eq(agents.id, agentId));
     expect((await request(app).get(path).expect(200)).body).toBeNull();
     await request(app).get(bindingPath).expect(404);
@@ -494,7 +602,9 @@ it("keeps Duet opt-in, resumes one named invitation and fences stale and cross-p
     await db.delete(principalPermissionGrants).where(and(eq(principalPermissionGrants.companyId, f.companyId),
       eq(principalPermissionGrants.principalId, f.userId), eq(principalPermissionGrants.permissionKey, "agents:configure")));
     await request(app).delete(bindingPath).send({ bindingId: first.body.bindingId }).expect(403);
-    expect((await request(app).get(bindingPath).expect(200)).body.binding.id).toBe(first.body.bindingId);
+    const readOnly = await request(app).get(bindingPath).expect(200);
+    expect(readOnly.body.binding.id).toBe(first.body.bindingId);
+    expect(readOnly.body.binding).not.toHaveProperty("pairingOperatorId");
     await db.insert(principalPermissionGrants).values({ companyId: f.companyId, principalType: "user",
       principalId: f.userId, permissionKey: "agents:configure" });
     const svc = agentService(db);
@@ -502,6 +612,9 @@ it("keeps Duet opt-in, resumes one named invitation and fences stale and cross-p
     await expect(toDot()).rejects.toMatchObject({ status: 409 });
     await expect(svc.update(agentId, { adapterConfig: { provider: "claude_duet", allowUnmeteredProvider: true,
       externalBindingId: first.body.bindingId } })).rejects.toMatchObject({ status: 409 });
+    await db.update(dotAgentBindings).set({ pairingExpiresAt: new Date(0) }).where(eq(dotAgentBindings.id, first.body.bindingId));
+    expect((await request(app).get(bindingPath).expect(200)).body.binding.pairingOperatorId).toBe(f.userId);
+    await request(app).post(bindingPath).set("x-test-actor", "other").send({ replaceBindingId: first.body.bindingId }).expect(409);
     const second = await request(app).post(bindingPath).send({ replaceBindingId: first.body.bindingId }).expect(201);
     expect(second.body.bindingId).not.toBe(first.body.bindingId);
     await request(app).delete(bindingPath).send({ bindingId: first.body.bindingId }).expect(409);
@@ -512,9 +625,12 @@ it("keeps Duet opt-in, resumes one named invitation and fences stale and cross-p
     expect(connection.body).toMatchObject({ enabled: true, resourceUrl: resource, canConfigureConnection: true,
       binding: { id: second.body.bindingId, providerKind: "claude_duet", wakeVerified: false, status: "pairing" } });
     expect(JSON.stringify(connection.body)).not.toContain(second.body.pairingCode);
+    await db.update(dotAgentBindings).set({ status: "connected" }).where(eq(dotAgentBindings.id, second.body.bindingId));
+    expect((await request(app).get(bindingPath).expect(200)).body.binding).not.toHaveProperty("pairingOperatorId");
+    await request(app).post(bindingPath).send({ replaceBindingId: second.body.bindingId }).expect(409);
     await settings.updateExperimental({ enableClaudeDuet: false });
     await request(app).post(bindingPath).send({ replaceBindingId: second.body.bindingId }).expect(422);
-    await request(app).delete(bindingPath).send({ bindingId: second.body.bindingId }).expect(200, { ok: true });
+    await request(app).delete(bindingPath).set("x-test-actor", "other").send({ bindingId: second.body.bindingId }).expect(200, { ok: true });
     expect((await request(app).get(bindingPath)).body.binding).toBeNull();
     await expect(toDot()).resolves.toMatchObject({ adapterConfig: { provider: "openai_dot" } });
     await settings.updateExperimental({ enableClaudeDuet: true });
@@ -555,6 +671,8 @@ it("reports connection setup authority separately from compatibility status", as
     { lifecycleState: "ready", status: "idle", allowed: true },
     { lifecycleState: "paused", status: "paused", allowed: false },
     { lifecycleState: "pending_approval", status: "pending_approval", allowed: false },
+    { lifecycleState: "terminating", status: "terminated", allowed: false },
+    { lifecycleState: "cleaning_up", status: "terminated", allowed: false },
     { lifecycleState: "terminated", status: "terminated", allowed: false },
   ] as const;
   for (const state of cases) {

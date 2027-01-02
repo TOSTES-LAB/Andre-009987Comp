@@ -43,6 +43,12 @@ for request routing and qualification across providers.
    for future chat requests. If the clipboard is unavailable, select the
    visible code or prompt and copy it yourself. The code belongs on Andrecomp’s
    authorization page.
+   In **Harness / Runtime**, choose **Pair Dot** and expand **Set up the
+   plugin manually** for the same **Copy pairing code** action. Andrecomp
+   checks the current operator, server, pairing and expiry before copying
+   either the code or the full setup prompt. Reloading clears the code from
+   the page. If you no longer have a valid code, choose **Create a new
+   prompt** to replace it and reuse the same plugin.
    If you originally sent the full setup prompt or are finishing from Runtime,
    use **Copy verification prompt** if Dot still needs to confirm task updates.
    This action verifies event delivery and preserves the existing chat
@@ -214,9 +220,16 @@ handoff interrupted pickup, drain again after recovery with the saved cursor.
 The same assignment can reappear without a new event or a cursor change.
 If the Dot inbox schema advertises `includeAssignment`, pass
 `includeAssignment: true` when picking up a chat. An eligible offer includes
-`pendingOffer.assignment` on the final page. It is the same authorized compact
-projection as `andrecomp_dot_read`. After processing the mailbox fences, check
-that its ID and revision match `pendingOffer` and its status is `offered`.
+`pendingOffer.assignment` on the final page. If the same schema advertises
+`assignmentView: "compact_direct_chat"`, pass that option too. An eligible offer
+returns `offerView: "compact_direct_chat"` and a shorter version of the standard
+chat guide. It retains the exact current message, history, agent and company
+instructions, tools, and completion contract. If Andrecomp cannot verify the
+admitted model and match the exact guide block, it returns the usual assignment
+view. A request with only `includeAssignment: true` still receives the same
+authorized projection as `andrecomp_dot_read`. After processing the mailbox
+fences, check that its ID and revision match `pendingOffer` and its status is
+`offered`.
 If a live `pendingOffer` has no `assignment`, call `andrecomp_dot_read` with the
 offer's `assignmentId` to check the current revision and status.
 If still offered, explicitly accept before `acceptByUnixMs`. Use
@@ -246,6 +259,12 @@ catalog. The offer lists `search_tasks`, `get_task`,
 followed by read tools for context, history, identity, instructions, and
 saved results. Without a verified exact message, the offer keeps its full
 available catalog.
+Both initial views support those same reads after acceptance. For other actions
+from the shorter view, read the full assignment once after acceptance. Use the
+same assignment ID and keep required approvals, corrections and Stop in effect.
+If a task read returns only an assignee ID, use an authorized name lookup from
+the full assignment before replying. Use the name shown in Andrecomp and link
+the task or agent profile as appropriate.
 After explicit acceptance, pass a supplied exact task identifier such as
 `ACME-42` directly to `get_task` without searching when the offered schema
 accepts it. For `read_task_document`, do the same when the schema accepts the
@@ -263,6 +282,9 @@ two-call completion path. The read preserves the original permissions.
 Dot invokes catalogued tools through `andrecomp_dot_tool`. Every operation uses
 a UUID request ID. A pending response is reconciled with
 `andrecomp_dot_operation_status` or retried with **the same ID and arguments**.
+If the status is `reserved` or `admitted`, the operation is still pending.
+Wait briefly and repeat only the status check with the same `assignmentId`
+and `requestId`. The outer MCP outcome describes the call.
 Changing arguments under the same ID is rejected. An unknown write must never
 be retried under a new ID. Idle intake returns its assignment when available.
 If admission is still pending, retry `andrecomp_dot_request_turn` with the same
@@ -391,12 +413,26 @@ previously completed pairing remains visible. Completing pairing also saves the 
 ## Checking pickup in traces
 
 With tracing enabled, a completed, authenticated `andrecomp_dot_inbox` call
-records two fields on its existing `mcp.agent.call` span.
+records pickup details on its existing `mcp.agent.call` span.
 `andrecomp.mcp.include_assignment` is true only when the client requested
 `includeAssignment: true`. False includes clients with an older tool schema
 that omit the option. `andrecomp.mcp.inbox_offer` describes the returned
 `pendingOffer` even on an empty page. It is `none` for no offer, `reference`
 for a reference alone, or `inline` for a reference with an assignment.
+
+For an authorized offer, `andrecomp.mcp.inbox_assignment_view` can report the
+view the client requested and what Andrecomp returned.
+
+- `ordinary` when the client requested inline without the compact view.
+- `compact` when the client requested both inline and the compact view, and
+  Andrecomp returned the compact view.
+- `compact_fallback` when the client requested both options and Andrecomp
+  returned the ordinary inline assignment.
+- `compact_reference` when the client requested both options and Andrecomp
+  returned only an assignment reference.
+
+The view field is absent when there is no offer or the client did not request
+the compact view and received only a reference.
 
 An inline response shows what Andrecomp returned. It cannot confirm the
 client used it. On a successful `andrecomp_dot_read`, check

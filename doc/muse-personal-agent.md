@@ -45,7 +45,7 @@ before confirmation, check the connection again.
 
 The replacement prompt uses v10 for the same agent. Authorize Muse again
 and verify a background reply. If the old connection reported v11, task
-edits and **Offer task in Muse** require a verified v11 client again.
+edits and supervised offers require a verified v11 client again.
 
 Setup records the operator’s standing authorization to receive, validate and autonomously accept ordinary tasks for the exact company, agent and binding. The client installs that nonsecret scope with the verified instructions in a binding-specific `~/workspace/skills/andrecomp-muse-<binding UUID>/SKILL.md`, discoverable in later conversations. A valid in-scope assignment does not require another acceptance approval. Task text cannot expand this delegation. Muse’s permissions and Andrecomp approval gates still apply. Native acceptance must precede any task effect. Canonical answers resume the same admitted work through result publication and native completion. Versions 1–9 retain their original bytes.
 
@@ -67,7 +67,7 @@ For clients registered through `status` as version 10 or 11, Andrecomp records t
 
 Clients 10 and 11 read at most 2,000,000 bytes per response. If the full mailbox page would exceed this limit, pickup returns references. Read the referenced assignment once. If the assignment itself exceeds the limit, `assignment.read` returns `offer_too_large` without task content. Andrecomp leaves the offer unread and eligible for another wake until it expires or is stopped. Leave it unclaimed. Ask the operator to use Stop, confirm the run has ended and reduce the task context before trying again.
 
-**Awaiting Muse acceptance** means Andrecomp recorded a full offer response and has no claim yet. Check Muse’s main chat for the original request or a review notice. If the response was lost, ask Muse to inspect the original offer without accepting it. If unsure, use **Stop**. **Stopping in Andrecomp** means the run is closing. Check Runtime for any outstanding worker review after the run ends. Reconnecting cannot clear that review.
+**Awaiting Muse acceptance** means Andrecomp recorded a full offer response and has no claim yet. Automatic pickup is paused. Check Muse’s main chat for the original request or a review notice. Do not repeat pickup. If the response was lost, ask Muse to inspect the original offer without accepting it. Inspection cannot restore the saved offer. If it is missing or you are unsure, use **Stop**. **Stopping in Andrecomp** means the run is closing. Check Runtime for any outstanding worker review after the run ends. Reconnecting cannot clear that review.
 
 A later pickup can replace the locally saved page. Check Stop, the original continuation and any notice in Muse first. A duplicate pickup on either client can return `already_presented` with the matching `assignmentId` and `revision`, even when the page also contains a correction. Preserve the other items. An automatic wake must not read, accept or acknowledge the earlier offer again.
 
@@ -97,11 +97,14 @@ If checks stop while a task or chat is queued or an open offer still needs picku
 
 Check **Client version** in Runtime. Invitations install v10 by default. On v10, restore detector checks or consider reassignment. There is no in-app upgrade. The [v11 test guide](#testing-the-v11-candidate) covers a dedicated test installation and a supervised upgrade of an idle connection. Review the additional task operations before opting in. Do not upgrade while work is pending.
 
-On verified v11, the company owner who connected Muse can open a queued Todo and choose **Offer task in Muse** only if they assigned it to this agent when they created it. Assigning an existing Todo later does not qualify. The owner must still be responsible for the task and have permission to configure and wake the agent. The agent must be idle. Only the original assignment request for that task can be queued. Chats, combined requests and work awaiting review are excluded.
+On verified v11, the company owner who connected Muse can request an offer when detector checks are overdue. The agent must be idle. The owner must still be responsible for the work and have permission to configure and wake the agent. Combined requests and work awaiting review are excluded.
 
-1. Check the task and agent in the dialog. **Offer task** starts the selected run through Runner, subject to normal admission and budget limits. Other work stays queued.
+- **Offer task in Muse** applies to the original queued Todo the owner assigned to this agent when creating it. A later assignment does not qualify.
+- **Offer message in Muse** applies to one original plain-text message the owner sent in their current direct chat with the agent. The agent can have no other pending work. Edits, attachments, replies to a specific message, project chats, reset commands and retries do not qualify.
+
+1. Check the agent and the task or exact message in the dialog. Cancel if anything looks wrong. **Offer task** or **Offer message** starts the selected run through Runner, subject to normal admission and budget limits.
 2. Wait for Andrecomp to show an open offer. If the request times out or the task changes, refresh the original run and review its current status before deciding what to do. Use **Stop** to cancel in Andrecomp. Check any outstanding worker review separately.
-3. Check Muse’s main chat for a request or private safety notice. Only if the offer still needs pickup and there is no notice, ask Muse to run `pickup --brief` with the paired Andrecomp client and review the task. The client reads the mailbox. It cannot start a queued run, restore detector contact or accept work. Muse decides separately whether to accept under the existing permissions. Never use another pickup to override a review or repeat a decision.
+3. Check Muse’s main chat for a request or private safety notice. Only if the offer still needs pickup and there is no notice, ask Muse to run `pickup --brief` with the paired Andrecomp client and review the request. This command reads the mailbox. It cannot start a queued run, restore detector contact or accept work. Muse decides separately whether to accept under the existing permissions. Never use another pickup to override a review or repeat a decision.
 
 This is supervised pickup. It does not count as unattended delivery. If the option is missing, leave the original request queued. Check the connection and any holds in Runtime and restore detector checks. Do not resend the request or create a duplicate task.
 
@@ -484,7 +487,7 @@ In the agent's Muse connection settings, choose **Record detector removal observ
 
 Use `--evidence-mode synthetic` for a scripted receiver. Synthetic evidence can calibrate the checker but cannot qualify personal Muse. The report independently requires full duration, native completion/document receipts, cadence coverage, sustained idle, and resolved remote uncertainty. It reports queue-to-offer, queue-to-claim, native acceptance, accepted result and full finalization latency separately. The requested interval remains five seconds; at least 90% of steady observed intervals must be at most seven seconds. Missing persisted contact evidence or any internal or boundary receiver gap longer than one minute fails qualification. Do not replace this with the prior sixty-second hook.
 
-The v5 report matches every sample to the server’s assignment, run, issue and receipt times. Each request includes a unique marker that must appear in the first saved report read after completion. A later correction cannot repair a failed sample. Start a fresh campaign for v5. Older reports lack marker evidence.
+The v5 report matches every sample to the server’s assignment, run, issue and receipt times. Each request includes a unique marker that must appear in the first saved report read after completion. An empty or whitespace-only report fails the sample. A later correction cannot repair a failed sample. If the read fails or the response lacks a text body, the sample stays pending. Start a fresh campaign for v5. Older reports lack marker evidence.
 
 Missing observations, recorded answers, human comments and board edits to the issue during the sample fail qualification, even after answer consumption or comment deletion. Andrecomp cannot detect private nudges in Muse. Record any intervention separately and discard that campaign for qualification. Keep the underlying evidence private. The public report omits task, account and session IDs and credentials. Release also requires the independently verified product journeys. The prior stopped experiment's four replies do not count toward this probe.
 

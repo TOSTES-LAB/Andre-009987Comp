@@ -80,6 +80,67 @@ it("requires explicit cleanup of an ended Grok binding before reconnecting and h
   }
 });
 
+it.each([false, true])("explains a terminated Grok agent with a retained binding: %s", async retained => {
+  vi.mocked(grokBotApi.connection).mockResolvedValue({ ...endedConnection, agentStatus: "terminated",
+    agentLifecycleState: "terminated", canConfigureConnection: false, binding: retained ? endedConnection.binding : null });
+  const cache = operatorCache();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (name: string) => Array.from(container.querySelectorAll("button")).find(el => el.textContent === name);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={cache}><GrokBotConnection companyId={companyId} agentId={agentId} /></QueryClientProvider>));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector('[role="status"]')?.textContent).toContain("This agent has been terminated");
+    });
+    expect(button("Reconnect agent access")).toBeUndefined();
+    expect(!!button("Disconnect agent access")).toBe(retained);
+    expect(container.textContent).not.toContain("then reconnect");
+    expect(grokBotApi.pair).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    cache.clear();
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
+it.each([true, false])("keeps the Grok setup restriction after a failed refresh with connected=%s", async connected => {
+  vi.mocked(grokBotApi.connection).mockResolvedValue({ ...endedConnection, agentStatus: "terminated",
+    agentLifecycleState: "terminating", canConfigureConnection: false,
+    binding: { ...endedConnection.binding!, connected } });
+  const cache = operatorCache();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const button = (name: string) => Array.from(container.querySelectorAll("button")).find(el => el.textContent === name);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={cache}><GrokBotConnection companyId={companyId} agentId={agentId} /></QueryClientProvider>));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.textContent).toContain("Andrecomp is terminating this agent");
+    });
+    vi.mocked(grokBotApi.connection).mockRejectedValueOnce(new Error("Network unavailable"));
+    await act(async () => cache.invalidateQueries({ queryKey: ["grok-binding"] }));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    });
+    expect(button("Copy tool refresh prompt")).toBeUndefined();
+    expect(button("Verify connection")).toBeUndefined();
+    expect(button("Replace routine credentials")).toBeUndefined();
+    expect(button("Disconnect agent access")?.disabled).toBe(false);
+    expect(button("Reconnect agent access")).toBeUndefined();
+    expect(container.textContent).not.toContain("then reconnect");
+    expect(container.textContent).toContain("Andrecomp is terminating this agent");
+    expect(grokBotApi.pair).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    cache.clear();
+    container.remove();
+    vi.clearAllMocks();
+  }
+});
+
 it("copies the tool refresh prompt from Runtime for a connected Bot", async () => {
   vi.mocked(grokBotApi.connection).mockResolvedValue({ ...endedConnection, binding: { ...endedConnection.binding!, connected: true } });
   const writeClipboard = vi.spyOn(clipboard, "copyTextToClipboard").mockResolvedValue(undefined);
@@ -112,18 +173,19 @@ describe("Grok invitation pairing", () => {
   const cleanup: Array<() => void> = [];
   const mountTab = async (surface: "setup" | "runtime" = "setup") => {
     const cache = operatorCache();
+    const close = vi.fn();
     const container = document.createElement("div");
     const root = createRoot(container);
     cleanup.push(() => { act(() => root.unmount()); cache.clear(); });
     const render = (company: string) => act(async () => {
       root.render(<QueryClientProvider client={cache}><Dialog open>
         {surface === "runtime" ? <GrokBotConnection companyId={company} agentId={agentId} />
-          : <GrokBotSetup companyId={company} companyName="Andrecomp" onBack={vi.fn()} onClose={vi.fn()} />}
+          : <GrokBotSetup companyId={company} companyName="Andrecomp" onBack={vi.fn()} onClose={close} />}
       </Dialog></QueryClientProvider>);
     });
     await render(companyId);
     return {
-      cache, container, render,
+      cache, container, render, close,
       code: () => container.querySelector<HTMLInputElement>('input[type="password"]')?.value,
       copy: () => container.querySelector<HTMLButtonElement>('[aria-label="Copy pairing code"]'),
       replace: () => Array.from(container.querySelectorAll("button")).find(el => el.textContent === "Replace pairing code"),
@@ -157,6 +219,49 @@ describe("Grok invitation pairing", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it.each([false, true])("shows the blocked Grok invitation without setup controls, connected=%s", async connected => {
+    connection = { ...endedConnection, agentStatus: "terminated", agentLifecycleState: "cleaning_up", canConfigureConnection: false,
+      binding: connected ? { ...endedConnection.binding!, connected: true, routine: { ...endedConnection.binding!.routine!, configured: false } } : null };
+    const tab = await mountTab();
+    const button = (name: string) => Array.from(tab.container.querySelectorAll("button")).find(el => el.textContent === name);
+    await settle(() => expect(tab.container.textContent).toContain("Andrecomp is cleaning up this agent"));
+    expect(tab.container.querySelector('button[aria-label="Copy connection instructions"]')).toBeNull();
+    expect(tab.container.querySelector('button[aria-label="Copy routine instructions"]')).toBeNull();
+    expect(button("Continue")).toBeUndefined();
+    const reads = vi.mocked(grokBotApi.connection).mock.calls.length;
+    await act(async () => button("Check status")!.click());
+    await settle(() => expect(vi.mocked(grokBotApi.connection).mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => button("Save & exit")!.click());
+    expect(grokBotApi.pair).not.toHaveBeenCalled();
+    expect(grokBotApi.configure).not.toHaveBeenCalled();
+    expect(grokBotApi.verify).not.toHaveBeenCalled();
+  });
+
+  it("does not save typed Grok routine credentials after setup becomes blocked", async () => {
+    connection = { ...endedConnection, binding: { ...endedConnection.binding!, connected: true,
+      routine: { ...endedConnection.binding!.routine!, configured: false } } };
+    const tab = await mountTab();
+    const button = (name: string) => Array.from(tab.container.querySelectorAll("button")).find(el => el.textContent === name);
+    const fields = () => tab.container.querySelectorAll<HTMLInputElement>('input[type="password"]');
+    await settle(() => expect(fields()).toHaveLength(2));
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      for (const [field, value] of [[fields()[0]!, "https://example.test/routine"], [fields()[1]!, "fixture-key"]] as const) {
+        setValue.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    expect(button("Continue")?.disabled).toBe(false);
+
+    connection = { ...connection, agentStatus: "terminated", agentLifecycleState: "terminating", canConfigureConnection: false };
+    await act(async () => tab.cache.invalidateQueries({ queryKey: ["grok-binding"] }));
+    await settle(() => expect(tab.container.textContent).toContain("Andrecomp is terminating this agent"));
+    expect(fields()).toHaveLength(0);
+    await act(async () => button("Save & exit")!.click());
+    expect(tab.close).toHaveBeenCalledOnce();
+    expect(grokBotApi.configure).not.toHaveBeenCalled();
   });
 
   it.each([

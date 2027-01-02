@@ -82,10 +82,12 @@ pairing code bind the grant to one company, agent and operator. Enter the
 code only on Andrecomp's consent page. Other conversations with access to
 the same connector on the Claude account can act as this agent.
 
-The tab that creates a pairing code shows it and renews it when it expires.
-If you reopen the invitation, continue in the original tab or choose
-**Create new code** to invalidate the previous code. If you revoked access,
-choose **Reconnect Claude Duet** and approve the connection again.
+Only the tab that creates a pairing code shows it and renews it at expiry.
+The operator who started setup can reopen the invitation and choose
+**Create new code** to invalidate the previous code. Other editors should
+ask that operator to finish setup. If you need to start over, revoke the
+pending setup in Runtime settings, then choose **Reconnect Claude Duet**
+and approve the connection again.
 
 Check `andrecomp_duet_capabilities` against the invitation, then pass the
 invited `companyId` and `agentId` to `andrecomp_duet_connect`. A mismatch
@@ -152,6 +154,14 @@ reuses the same pickup receipt. A pickup receipt
 belongs to one binding generation and only authorizes dispatch. Runner still
 enforces checkout, approval, budget, tool and completion rules. A queued
 message, an offered assignment and a saved reply are distinct states.
+
+Use separate stable request IDs for the report and the finish. If a response
+is lost or an operation is `pending`, `reserved` or `admitted`, check
+`andrecomp_duet_operation_status` with that step's original `assignmentId`
+and `requestId`. Repeat only that check while the operation is unresolved.
+The outer MCP outcome describes the call. Once the report succeeds with
+`result.accepted` true, pass the exact `result.completionReport` as
+`result` to `andrecomp_duet_finish`. Only a completed finish ends the turn.
 
 During a controller restart, **Reconnecting** means Andrecomp is checking
 the original assignment. Dot, Claude Duet and Grok can receive `pending`

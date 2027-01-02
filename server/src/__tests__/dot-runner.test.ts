@@ -56,7 +56,7 @@ import { lockDuetReset, queuedDuetResets } from "../modules/external-agents/duet
 import { pickUpDuetRun } from "../modules/external-agents/duet-pickup.js";
 import { resolveLocalRuntimeApiUrl } from "../runtime-api.js";
 import { explicitlyRequestsFileOutput } from "../services/native-runtime/native-deliverable-feedback.js";
-import { deliverConversationComments } from "../services/agent-conversations.js";
+import { deliverConversationComments, renderAgentChatDirective } from "../services/agent-conversations.js";
 import { executionRecoveryWait } from "../services/deferred-execution-wait.js";
 import { resolveHeartbeatNativeRuntimeMode, resolveNativeRuntimeMode } from "../services/native-runtime/runtime-mode.js";
 import { heartbeatService } from "../services/heartbeat.js";
@@ -109,6 +109,7 @@ describe("durable Dot Runner integration", () => {
       expect(await heartbeat.getRun(assignment.runId)).toMatchObject({ status: "succeeded" });
       const runHash = createHash("sha256").update(assignment.runId).digest("hex").slice(0, 12);
       const observed = calls().map(span => span.attributes);
+      expect(observed.every(entry => entry["andrecomp.mcp.inbox_assignment_view"] === undefined)).toBe(true);
       const expected = {
         "andrecomp.task.run.run_id": runHash,
         "andrecomp.mcp.request_to_call_ms": expect.any(Number),
@@ -120,6 +121,95 @@ describe("durable Dot Runner integration", () => {
       ]);
       expect(JSON.stringify(observed)).not.toContain(assignment.runId);
       expect(JSON.stringify(observed)).not.toContain(assignmentId);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  it("negotiates the smaller Dot direct-chat view without changing the ordinary read", async () => {
+    const prompt = "What is 58 minus 16? Answer in one line.";
+    const { f, assignment, assignmentId, call, close } = await startExternalChatAssignment(
+      "openai_dot", prompt, "andrecomp", undefined, false, false,
+    );
+    try {
+      const calls = captureAgentCalls();
+      const named = (await createDotRunnerMcpTools(db).listTools(f.principal)).find(tool => tool.name === "andrecomp_dot_inbox");
+      expect(named?.inputSchema.properties).toHaveProperty("assignmentView.const", "compact_direct_chat");
+      const read = await call("andrecomp_dot_read", { assignmentId });
+      expect(read).not.toHaveProperty("offerView");
+      const inbox = (args: Record<string, unknown>) => call.send("andrecomp_dot_inbox", args);
+      const legacy = await inbox({ includeAssignment: true });
+      const options = { includeAssignment: true, assignmentView: "compact_direct_chat" };
+      const optedIn = await inbox(options);
+      const page = optedIn.body.result.structuredContent.result;
+      expect(JSON.parse(optedIn.body.result.content[0].text)).toEqual(optedIn.body.result.structuredContent);
+      const compact = page.pendingOffer.assignment;
+      expect(legacy.body.result.structuredContent.result.pendingOffer.assignment).toEqual(read);
+      expect(compact).toEqual({
+        ...read, offerView: "compact_direct_chat", text: expect.any(String),
+      });
+      expect(Buffer.byteLength(optedIn.text)).toBeLessThan(Buffer.byteLength(legacy.text) * 0.8);
+      const fullModel = JSON.parse(read.text);
+      const compactModel = JSON.parse(compact.text);
+      const { reference } = renderAgentChatDirective(f.company.issuePrefix);
+      const [before, after] = fullModel.task.prompt.split(reference);
+      expect(after).toBeDefined();
+      expect(compactModel).toEqual({ ...fullModel, task: { ...fullModel.task, prompt: expect.any(String) } });
+      expect(compactModel.task.prompt.startsWith(before)).toBe(true);
+      expect(compactModel.task.prompt.endsWith(after)).toBe(true);
+      expect(compactModel.task.prompt).toContain("## Fresh session handoff");
+      expect(compactModel.task.prompt).toContain(prompt);
+      expect(compactModel.task.prompt).toContain("read the full assignment after acceptance");
+      expect(compactModel.task.prompt).toContain("Use task identifiers or titles and people’s and agents’ names");
+      expect(compactModel.task.prompt).toContain("Never show a raw ID unless the user asked for it");
+      expect(compactModel.task.prompt).toContain(`/${f.company.issuePrefix}/issues/<identifier>`);
+      expect(compactModel.task.prompt).toContain(`/${f.company.issuePrefix}/agents/<urlKey or id>`);
+      expect(compactModel.task.prompt).toContain("if the name lookup is deferred, read the full assignment after acceptance");
+
+      const referenceOnly = await inbox({ assignmentView: "compact_direct_chat" });
+      expect(referenceOnly.body.result.structuredContent.result.pendingOffer).not.toHaveProperty("assignment");
+      expect(await call("andrecomp_dot_read", { assignmentId })).toEqual(read);
+      const setProjection = (text: string) => f.db.update(dotRunnerAssignments)
+        .set({ projection: { ...assignment.projection, text } }).where(eq(dotRunnerAssignments.id, assignmentId));
+      try {
+        const mismatched = { ...fullModel, task: { ...fullModel.task, title: "Different admitted title" } };
+        const changedGuide = { ...fullModel, task: {
+          ...fullModel.task, prompt: fullModel.task.prompt.replace(reference, "A changed guide."),
+        } };
+        const quotedGuide = { ...fullModel, task: {
+          ...fullModel.task, prompt: `${prompt}\n\n${before.slice(before.lastIndexOf("\n- Title: "))}${reference}\n\n`,
+        } };
+        for (const model of [mismatched, changedGuide, quotedGuide]) {
+          await setProjection(JSON.stringify(model));
+          const expected = await call("andrecomp_dot_read", { assignmentId });
+          expect((await inbox(options)).body.result.structuredContent.result.pendingOffer.assignment).toEqual(expected);
+        }
+        await setProjection(JSON.stringify({ ...fullModel, task: { ...fullModel.task, prompt: "[REDACTED]" } }));
+        const restricted = await inbox(options);
+        expect(restricted.body.result.structuredContent.result.pendingOffer).toMatchObject({ assignmentId });
+        expect(restricted.body.result.structuredContent.result.pendingOffer).not.toHaveProperty("assignment");
+      } finally {
+        await setProjection(assignment.projection.text as string);
+      }
+      const entries = calls().filter(span => span.attributes["andrecomp.mcp.tool"] === "andrecomp_dot_inbox");
+      const runHash = createHash("sha256").update(assignment.runId).digest("hex").slice(0, 12);
+      expect(entries.map(({ attributes }) => [
+        attributes["andrecomp.task.run.run_id"], attributes["andrecomp.mcp.include_assignment"],
+        attributes["andrecomp.mcp.inbox_offer"], attributes["andrecomp.mcp.inbox_assignment_view"],
+      ])).toEqual([
+        [runHash, true, "inline", "ordinary"],
+        [runHash, true, "inline", "compact"],
+        [runHash, false, "reference", undefined],
+        [runHash, true, "inline", "compact_fallback"],
+        [runHash, true, "inline", "compact_fallback"],
+        [runHash, true, "inline", "compact_fallback"],
+        [runHash, true, "reference", "compact_reference"],
+      ]);
+      const attributes = JSON.stringify(entries.map(span => span.attributes));
+      for (const value of [assignmentId, assignment.runId, prompt, "A changed guide."]) {
+        expect(attributes).not.toContain(value);
+      }
+      expect(await f.db.select().from(dotRunnerOperations).where(eq(dotRunnerOperations.assignmentId, assignmentId))).toEqual([]);
     } finally {
       await close();
     }
@@ -172,7 +262,7 @@ describe("durable Dot Runner integration", () => {
       try {
         await heldRead.waitForForward();
         expect(await client("andrecomp_dot_operation_status", { assignmentId, requestId: readId })).toEqual({
-          status: "reserved", requestId: readId,
+          status: "reserved", assignmentId, requestId: readId, message: expect.stringContaining("andrecomp_dot_operation_status"),
         });
       } finally {
         heldRead.release();
@@ -219,7 +309,8 @@ describe("durable Dot Runner integration", () => {
       };
       expect(entries("inbox").map(span => span.attributes)).toEqual([
         { ...inbox, "andrecomp.task.run.run_id": runHash, "andrecomp.mcp.include_assignment": false, "andrecomp.mcp.inbox_offer": "reference" },
-        { ...inbox, "andrecomp.task.run.run_id": runHash, "andrecomp.mcp.include_assignment": true, "andrecomp.mcp.inbox_offer": "inline" },
+        { ...inbox, "andrecomp.task.run.run_id": runHash, "andrecomp.mcp.include_assignment": true,
+          "andrecomp.mcp.inbox_offer": "inline", "andrecomp.mcp.inbox_assignment_view": "ordinary" },
         { ...inbox, "andrecomp.mcp.include_assignment": false, "andrecomp.mcp.inbox_offer": "none" },
       ]);
       expect(spans.every(span => !span.parentSpanContext && !span.events.length)).toBe(true);
@@ -328,18 +419,26 @@ describe("durable Dot Runner integration", () => {
     await activeDotCallbackOffer(f);
     const queries: string[] = [];
     const measured = drizzle(db.$client, { schema: db._.fullSchema, logger: { logQuery: sql => queries.push(sql) } }) as typeof db;
-    // An operator starts an event test after the follow-up scan, before the
-    // worker reads the mailbox. Both writes use real, committed transactions.
-    const transaction = measured.transaction.bind(measured);
+    const select = measured.select.bind(measured);
     let requested = false;
-    vi.spyOn(measured, "transaction").mockImplementation(async (work, config) => {
-      const start = queries.length;
-      const result = await transaction(work, config);
-      if (!requested && queries.slice(start).some(q => q.includes('join "issue_comments"'))) {
-        requested = true;
-        await f.broker.challenge(f.company.id, f.agent.id);
+    vi.spyOn(measured, "select").mockImplementation(fields => {
+      const builder = select(fields);
+      if (fields?.item === dotMailboxItems) {
+        const from = builder.from.bind(builder);
+        vi.spyOn(builder, "from").mockImplementation(table => {
+          const mailboxRead = from(table);
+          const execute = mailboxRead.execute.bind(mailboxRead);
+          vi.spyOn(mailboxRead, "execute").mockImplementation(async () => {
+            if (!requested) {
+              requested = true;
+              await f.broker.challenge(f.company.id, f.agent.id);
+            }
+            return execute();
+          });
+          return mailboxRead;
+        });
       }
-      return result;
+      return builder;
     });
     const calls: string[] = [];
     const worker = createPublicMcpEvents(measured, f.oauth, async () => { throw new Error("Unexpected direct dispatch"); }, {
@@ -355,7 +454,7 @@ describe("durable Dot Runner integration", () => {
       expect(requested).toBe(true);
       expect(calls.toSorted()).toEqual(["assignment", "readiness_challenge"]);
       const locks = queries.filter(query => /from "dot_agent_bindings".*for update/i.test(query));
-      expect(locks).toHaveLength(1);
+      expect(locks).toEqual([]);
       await worker.tick({ after: null, ids: [`binding:${f.snapshot.bindingId}`] });
       expect(calls.toSorted()).toEqual(["assignment", "readiness_challenge"]);
       const item = (await f.broker.mailbox(f.principal)).items.findLast(row => row.kind === "readiness_challenge");
@@ -950,6 +1049,9 @@ describe("durable Dot Runner integration", () => {
         expect(page.pendingOffer).toMatchObject({ assignmentId: assignment.id });
         expect(page.pendingOffer).not.toHaveProperty("assignment");
         expect(JSON.stringify(page)).not.toContain(message!.body);
+        expect(await grokTestClient(f)("andrecomp_dot_inbox", {
+          after: 0, includeAssignment: true, assignmentView: "compact_direct_chat",
+        })).toEqual(page);
       };
       expect(direct).toMatchObject({
         requestOrigin: "andrecomp",
@@ -961,6 +1063,7 @@ describe("durable Dot Runner integration", () => {
         .find(tool => tool.name === `${toolPrefix}_inbox`);
       if (provider === "grok_bot") {
         expect(inboxTool?.inputSchema.properties).not.toHaveProperty("includeAssignment");
+        expect(inboxTool?.inputSchema.properties).not.toHaveProperty("assignmentView");
         expect(direct.assignmentInstructions).toContain("Do not post a separate reply");
       } else {
         expect(inboxTool?.inputSchema.properties).toHaveProperty("includeAssignment.type", "boolean");
@@ -3394,6 +3497,20 @@ describe("durable Dot Runner integration", () => {
       else expect(inbox).not.toHaveProperty("pendingOffer");
       await expect(f.broker.operation(f.principal, assignmentId, requestId, "accept", {}))
         .resolves.toMatchObject({ status: "pending", requestId });
+      const unresolved = (state: "reserved" | "admitted") => ({
+        outcome: "completed",
+        result: {
+          status: state, assignmentId, requestId,
+          message: expect.stringMatching(new RegExp(`only andrecomp_${prefix}_operation_status.*same assignmentId and requestId`)),
+        },
+      });
+      await expect(status()).resolves.toEqual(unresolved("reserved"));
+      const disconnect = await port.attach(async () => {}, undefined, true);
+      try {
+        await vi.waitFor(async () => expect(await status()).toEqual(unresolved("admitted")), { timeout: 4_000 });
+      } finally {
+        await disconnect();
+      }
       await port.settle({ sourceEventId: randomUUID(), payload: { requestId, binding: { ...f.snapshot, runId: run.id,
         normalizedSessionId: assignment.normalizedSessionId, turnId: assignment.turnId, assignmentRevision: assignment.revision },
         outcome: { status: "accepted" } } } as Parameters<typeof port.settle>[0]);
@@ -3430,7 +3547,7 @@ describe("durable Dot Runner integration", () => {
       } finally {
         unsubscribe();
       }
-      await expect(status()).resolves.toMatchObject({ result: { status: "accepted" } });
+      await expect(status()).resolves.toEqual({ outcome: "completed", result: { status: "accepted" } });
       expect(await receipts()).toEqual([{ requestId, observedAt: provider === "grok_bot" ? expect.any(Date) : null }]);
       expect(send).not.toHaveBeenCalled();
       await db.update(heartbeatRuns).set({ resultJson: stop }).where(eq(heartbeatRuns.id, run.id));
@@ -4629,6 +4746,7 @@ describe("durable Dot Runner integration", () => {
       ))).toMatchObject([{ action: "duet.intake_created", details: { provider: "claude_duet", bindingId: f.snapshot.bindingId } }]);
       expect(work.accounting).toEqual({ usage: null, cost: null });
       expect(f.received).toEqual([]);
+      expect(work.completionInstructions).toMatch(/pending, reserved or admitted.*andrecomp_duet_operation_status.*result\.completionReport.*andrecomp_duet_finish/);
       expect(work.tools.map((tool: { operationId: string }) => tool.operationId)).not.toContain("call_api");
       const invoke = async (requestId: string, name: string, input: Record<string, unknown>) => {
         const receipt = await call("andrecomp_duet_tool", { assignmentId, requestId, name, arguments: input });
@@ -4703,6 +4821,11 @@ describe("durable Dot Runner integration", () => {
       }, { timeout: 8_000 });
       try {
         expect(work.toolUsageInstructions).toContain("andrecomp_dot_accept_and_reply");
+        if (scenario === "first reply" || scenario === "lost response" || scenario === "correction" || scenario === "Stop") {
+          expect(await call("andrecomp_dot_inbox", { includeAssignment: true, assignmentView: "compact_direct_chat" }))
+            .toMatchObject({ pendingOffer: { assignment: { offerView: "compact_direct_chat", assignmentId,
+              completionContract: work.completionContract } } });
+        }
         if (settling) {
           if (separate) {
             await denied({ ...args, requestId: reportRequestId });
@@ -4914,6 +5037,7 @@ describe("durable Dot Runner integration", () => {
       const interruptReport = scenario === "Stop while reporting" || scenario === "revoke while reporting" || scenario === "unknown report";
       const ids = [randomUUID(), randomUUID()].sort();
       const taskId = ids[1]!;
+      const assigneeAgentId = randomUUID();
       const foreignPrefix = uniqueIssuePrefix("FT");
       const { f, heartbeat, issueId, assignment, assignmentId, call, status, work, close } =
         await startExternalChatAssignment("openai_dot", scenario === "one call" ? async ({ db, company, userId }, app) => {
@@ -4928,9 +5052,10 @@ describe("durable Dot Runner integration", () => {
             id: privateOwnerId, name: "Other owner", email: privateOwnerId + "@example.test", createdAt: new Date(), updatedAt: new Date(),
           });
           await db.insert(companies).values({ id: foreignCompanyId, name: "Other company", issuePrefix: foreignPrefix });
+          await db.insert(agents).values({ id: assigneeAgentId, companyId: company.id, name: "Report owner", status: "idle" });
           await db.insert(issues).values([
             { ...task, id: ids[0]!, identifier: `${identifier}0`, status: "todo" },
-            { ...task, id: taskId, identifier },
+            { ...task, id: taskId, identifier, assigneeAgentId },
             { ...task, id: privateTaskId, identifier: `${identifier}1`, visibility: "private", title: "Private arithmetic",
               privacyRootIssueId: privateTaskId, createdByUserId: privateOwnerId, responsibleUserId: privateOwnerId },
             { id: foreignTaskId, companyId: foreignCompanyId, identifier: `${foreignPrefix}-42`, title: "Foreign arithmetic" },
@@ -4974,6 +5099,9 @@ describe("durable Dot Runner integration", () => {
       try {
         const offered = scenario === "one call" ? await call.send("andrecomp_dot_read", { assignmentId }) : undefined;
         if (offered) {
+          const inbox = await call("andrecomp_dot_inbox", { includeAssignment: true, assignmentView: "compact_direct_chat" });
+          expect(inbox.pendingOffer.assignment).toMatchObject({ offerView: "compact_direct_chat", assignmentId,
+            tools: work.tools, currentMessage: work.currentMessage, completionContract: work.completionContract });
           expect(JSON.parse(offered.body.result.content[0].text)).toEqual(offered.body.result.structuredContent);
           expect(offered.body.result.structuredContent.result).toEqual(work);
           const readName = "andrecomp_dot_read";
@@ -5121,7 +5249,7 @@ describe("durable Dot Runner integration", () => {
           const documentBefore = await sourceDocument();
           const lookupId = randomUUID();
           const lookup = await invoke("get_task", { taskId: identifier }, lookupId);
-          expect(lookup).toMatchObject({ ok: true, data: { id: taskId, identifier, status: "done", commentCount: 12 } });
+          expect(lookup).toMatchObject({ ok: true, data: { id: taskId, identifier, status: "done", assigneeAgentId, commentCount: 12 } });
           expect(await invoke("read_task_document", { taskId: identifier, key: "report" }))
             .toMatchObject({ ok: true, data: { key: "report", body: "Eleven.", latestRevisionId: documentBefore?.latestRevisionId } });
           expect(await invoke("get_task", { taskId: identifier }, lookupId)).toEqual(lookup);
@@ -5150,6 +5278,8 @@ describe("durable Dot Runner integration", () => {
           expect(read.structuredContent.result.tools).toEqual(catalog);
           expect(read.structuredContent.result).not.toHaveProperty("deferredToolIds");
           expect(read.structuredContent.result).not.toHaveProperty("currentMessage");
+          expect(await invoke("get_agent", { actorId: assigneeAgentId }))
+            .toMatchObject({ actor: { id: assigneeAgentId, name: "Report owner" } });
           expect(read.structuredContent.result).not.toHaveProperty("toolUsageInstructions");
           const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
           expect(bytes(work.tools)).toBeLessThan(bytes(catalog) * 0.25);

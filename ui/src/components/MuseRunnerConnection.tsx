@@ -6,6 +6,7 @@ import { isMuseDetectorHookScript, MUSE_TASK_ACCESS_CLIENT_VERSION, museDetector
 import type { MuseConnection, MusePairing, MuseAttestStopInput, MuseDetectorCleanupAttestationInput, MuseReconcileReadsInput } from "@andrecomp/shared";
 import { agentsApi } from "@/api/agents";
 import { useMuseConnection, useMuseConnectionState } from "@/hooks/useMuseConnection";
+import { agentConnectionLifecycleGuidance, connectionLifecycleBlock } from "@/lib/agent-connection-lifecycle";
 import { queryKeys } from "@/lib/queryKeys";
 import { Link } from "@/lib/router";
 import { agentChatUrl, formatDateTime } from "@/lib/utils";
@@ -68,23 +69,30 @@ export function MuseConnectionDetails({ connection, agentId, pairing, busy, erro
   const taskAccessClient = b?.clientVersion === MUSE_TASK_ACCESS_CLIENT_VERSION;
   const state = useMuseConnectionState(connection, { offline });
   const testing = state.testing;
+  const blockedLifecycle = connectionLifecycleBlock(connection);
   const configure = !offline && connection.enabled && connection.canConfigureConnection && !!connection.publicOrigin;
   const timestamp = (value: string | null) => value ? formatDateTime(value, { includeSeconds: true }) : "Not observed";
   return <div className="space-y-4">
     <p className="text-sm text-muted-foreground">Muse uses its own tools and permissions. Andrecomp coordinates company tasks and questions. Provider usage and cost are unavailable.</p>
     {!connection.enabled && <p className="text-sm text-muted-foreground">Muse is disabled in experimental settings. Connection cleanup and stop evidence remain available.</p>}
     {!connection.publicOrigin && <p className="text-sm text-muted-foreground">An authenticated instance with a public HTTPS URL is required to connect Muse.</p>}
+    {blockedLifecycle && !offline && <p role="status" className="text-sm text-muted-foreground">{agentConnectionLifecycleGuidance(blockedLifecycle)}</p>}
     {b && <>
-      <MuseConnectionChecks state={state} />
+      <MuseConnectionChecks state={state} setupBlocked={!!blockedLifecycle} />
       {state.ready && state.receiverContactStale && connection.agentStatus === "idle" && !b.liveAssignments &&
         (taskAccessClient || b.clientVersion === "10") && (
         <div className="space-y-2 text-sm text-muted-foreground">
           {taskAccessClient
-            ? <p>
-                On v{b.clientVersion}, only the company owner who connected Muse can choose <strong>Offer task in Muse</strong> on the queued Todo.
-                They must still be responsible for it and have assigned it to this agent when they created it.
-                Later assignments, chats and combined requests don’t qualify. Muse still needs to accept.
-              </p>
+            ? <>
+                <p>
+                  On v{b.clientVersion}, only the company owner who connected Muse can choose <strong>Offer task in Muse</strong> on the queued Todo
+                  they still own and assigned to this agent when they created it. Later assignments don’t qualify.
+                </p>
+                <p>
+                  The same owner can choose <strong>Offer message in Muse</strong> for a single original text message they sent directly to this agent.
+                  Edits, attachments, resets and combined requests don’t qualify. Muse still needs to review and accept the offer.
+                </p>
+              </>
             : <p>
                 The default client v10 waits for detector checks to resume. Manual offers require verified v11.
                 There’s no in-app upgrade. See the{" "}
@@ -213,7 +221,7 @@ export function MuseConnectionDetails({ connection, agentId, pairing, busy, erro
         <Button type="button" disabled={!confirmed || busy || offline} onClick={() => onAttest(attestation)}>Confirm worker stopped</Button>
       </div>
     </section>}
-    {pairing && !b?.paired && <div className="space-y-2">
+    {pairing && !b?.paired && !blockedLifecycle && <div className="space-y-2">
       <p className="text-sm leading-relaxed text-muted-foreground"><MuseSetupScope /></p>
       <AgentSetupPrompt key={pairing.bindingId + pairing.revision} prompt={pairing.setupInstruction} label="Copy setup prompt" title="Connect your Muse" agent={{ name: "Muse", icon: <Bot className="size-5" /> }} description="Paste into your current Muse conversation. Choose Connect Andrecomp if Muse asks." />
       <p className="text-xs text-muted-foreground">One-use setup expires {formatDateTime(pairing.expiresAt)}.</p>
@@ -221,7 +229,7 @@ export function MuseConnectionDetails({ connection, agentId, pairing, busy, erro
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="flex flex-wrap items-center gap-2">
       {live && <Button type="button" variant="outline" disabled={!configure || b.credentialState !== "active" || !b.paired || !b.receiverDetected || busy || testing} onClick={onTest}>{testing ? "Testing background reply…" : "Test background reply"}</Button>}
-      <Button type="button" variant="outline" disabled={!configure || busy} onClick={onRepair}>{b?.credentialState === "expired" ? "Reconnect Muse" : live ? "Repair connection" : "Connect Muse"}</Button>
+      {!blockedLifecycle && <Button type="button" variant="outline" disabled={!configure || busy} onClick={onRepair}>{b?.credentialState === "expired" ? "Reconnect Muse" : live ? "Repair connection" : "Connect Muse"}</Button>}
       {connection.agentStatus !== "paused" && connection.agentStatus !== "terminated" && <Button type="button" variant="outline" disabled={busy} onClick={onPause}>Pause agent</Button>}
       {live && <Button type="button" variant="outline" disabled={busy} onClick={onDisconnect}>Disconnect</Button>}
       <Button type="button" variant="ghost" disabled={busy} onClick={onRefresh}>Refresh</Button>
